@@ -1,19 +1,22 @@
 //! Printing: the document as a web page in the default browser, which opens its print dialog.
 //! Markdown looks like GitHub's light theme on paper; plain text is printed as it is.
+//! Exporting a PDF prints the same page with a headless Chromium (Edge on Windows).
 
 use std::fmt::Write as _;
 use std::hash::{BuildHasher, RandomState};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use pulldown_cmark::{BlockQuoteKind, CodeBlockKind, Event, Parser, Tag, TagEnd};
 
-use crate::{format, highlight, icons, markdown};
+use crate::{format, highlight, icons, markdown, mermaid};
 
 const CSS: &str = include_str!("../assets/print/github-markdown-light.css");
 const PAGE_CSS: &str = "
 body { margin: 0; background: #fff; }
 .markdown-body { box-sizing: border-box; max-width: 980px; margin: 0 auto; padding: 32px 45px; }
 .markdown-alert-title .octicon { margin-right: 8px; }
+.diagram svg { display: block; margin: 0 auto 16px; }
 .plain { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 10.5pt Consolas, 'DejaVu Sans Mono', monospace; color: #000; }
 @media print { .markdown-body { padding: 0; } }";
 
@@ -77,7 +80,14 @@ fn markdown_html(text: &str) -> String {
             (Event::Text(t), Some((_, buf))) => buf.push_str(&t),
             (Event::End(TagEnd::CodeBlock), _) => {
                 if let Some((lang, buf)) = code.take() {
-                    events.push(Event::Html(code_html(&lang, &buf).into()));
+                    let id = format!("mermaid-{}", events.len());
+                    let html = lang
+                        .eq_ignore_ascii_case("mermaid")
+                        .then(|| mermaid::svg(&buf, false, &id))
+                        .flatten()
+                        .map(|svg| format!("<div class=\"diagram\">{svg}</div>\n"));
+                    let html = html.unwrap_or_else(|| code_html(&lang, &buf));
+                    events.push(Event::Html(html.into()));
                 }
             }
             (event, _) => events.push(event),
@@ -240,6 +250,67 @@ pub fn print(text: &str, md: bool, title: &str, path: Option<&Path>) -> std::io:
     open::that_detached(&file)
 }
 
+/// A browser that can print a page to PDF without a window.
+pub fn pdf_browser() -> Option<PathBuf> {
+    if cfg!(windows) {
+        let apps = [
+            r"Microsoft\Edge\Application\msedge.exe",
+            r"Google\Chrome\Application\chrome.exe",
+        ];
+        ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"]
+            .into_iter()
+            .filter_map(std::env::var_os)
+            .flat_map(|dir| apps.map(|app| Path::new(&dir).join(app)))
+            .find(|p| p.is_file())
+    } else {
+        let names = [
+            "chromium",
+            "chromium-browser",
+            "google-chrome",
+            "google-chrome-stable",
+            "microsoft-edge",
+        ];
+        let paths = std::env::var_os("PATH")?;
+        std::env::split_paths(&paths)
+            .flat_map(|dir| names.map(|name| dir.join(name)))
+            .find(|p| p.is_file())
+    }
+}
+
+/// Prints the page to `pdf` with `browser`. It blocks until the browser is done, about a second.
+pub fn export_pdf(
+    browser: &Path,
+    text: &str,
+    md: bool,
+    title: &str,
+    path: Option<&Path>,
+    pdf: &Path,
+) -> std::io::Result<()> {
+    let dir = std::env::temp_dir().join("DystoPad pdf");
+    std::fs::create_dir_all(&dir)?;
+    let html = dir.join("page.html");
+    std::fs::write(&html, page(text, md, title, path))?;
+    // Printed in the temp folder first, so a failed export leaves an existing PDF alone.
+    let out = dir.join("page.pdf");
+    let _ = std::fs::remove_file(&out);
+    let status = Command::new(browser)
+        .arg("--headless=new")
+        .arg("--disable-gpu")
+        .arg("--no-pdf-header-footer")
+        .arg(format!("--user-data-dir={}", dir.join("profile").display()))
+        .arg(format!("--print-to-pdf={}", out.display()))
+        .arg(file_url(&dir) + "page.html")
+        .output()?
+        .status;
+    if !out.is_file() {
+        return Err(std::io::Error::other(format!(
+            "{} ({status})",
+            browser.display()
+        )));
+    }
+    std::fs::copy(&out, pdf).map(drop)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -286,6 +357,19 @@ mod tests {
         assert!(
             html.find("<section class=\"footnotes\"").unwrap() > html.find("See<sup>").unwrap()
         );
+    }
+
+    #[test]
+    fn prints_mermaid_as_svg() {
+        let html = page(
+            "```mermaid\nflowchart LR\n  A --> B\n```\n\n```mermaid\nflowchart LR\n  A --> [\n```\n",
+            true,
+            "t",
+            None,
+        );
+        assert!(html.contains("<div class=\"diagram\"><svg id=\"mermaid-"));
+        // A broken diagram is printed as code.
+        assert!(html.contains("<pre><code>flowchart LR\n  A --&gt; [\n</code></pre>"));
     }
 
     #[test]

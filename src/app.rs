@@ -190,7 +190,9 @@ enum Action {
     Open,
     Save,
     SaveAs,
+    Reload,
     Print,
+    ExportPdf,
     Close(u64),
     Activate(usize),
     Undo,
@@ -215,6 +217,8 @@ enum Action {
 enum Dialog {
     /// Closing a tab with unsaved changes.
     SavePrompt(u64),
+    /// Reloading a tab with unsaved changes.
+    ReloadPrompt(u64),
     Settings,
     Changelog(Box<Preview>),
     GoTo {
@@ -728,6 +732,68 @@ impl Window {
         self.write(i, path)
     }
 
+    fn export_pdf(&mut self) {
+        let t = self.t();
+        let Some(browser) = print::pdf_browser() else {
+            self.toast(t.no_pdf_browser.to_owned());
+            return;
+        };
+        let tab = self.tab();
+        let title = tab.title(t.untitled);
+        let name = match tab.path.as_deref().and_then(|p| p.file_stem()) {
+            Some(stem) => stem.to_string_lossy().into_owned(),
+            None => files::safe_file_name(&title),
+        };
+        let mut dialog = rfd::FileDialog::new()
+            .set_file_name(format!("{name}.pdf"))
+            .add_filter(t.pdf_files, &["pdf"]);
+        if let Some(dir) = tab.path.as_deref().and_then(|p| p.parent()) {
+            dialog = dialog.set_directory(dir);
+        }
+        let Some(mut pdf) = dialog.save_file() else {
+            return;
+        };
+        if pdf.extension().is_none() {
+            pdf.set_extension("pdf");
+        }
+        let tab = self.tab();
+        if let Err(e) = print::export_pdf(
+            &browser,
+            &tab.text,
+            tab.md,
+            &title,
+            tab.path.as_deref(),
+            &pdf,
+        ) {
+            self.toast(fill(t.pdf_failed, &[&e]));
+        }
+    }
+
+    /// Reads the tab's file again, keeping its mode, view and cursor.
+    fn reload(&mut self, i: usize) {
+        let tab = &self.tabs[i];
+        let Some(path) = tab.path.clone() else {
+            return;
+        };
+        match files::read(&path) {
+            Err(e) => {
+                let name = tab.title(self.t().untitled);
+                self.toast(fill(self.t().open_failed, &[&name, &e]));
+            }
+            Ok(disk) => {
+                let tab = &mut self.tabs[i];
+                (tab.crlf, tab.bom) = (disk.crlf, disk.bom);
+                tab.saved = Some(disk.text.clone());
+                tab.set_text(disk.text);
+                let cursor = tab.cursor.end.min(tab.chars);
+                tab.cursor = cursor..cursor;
+                tab.restore_cursor = true;
+                self.focus_editor = true;
+                self.touch();
+            }
+        }
+    }
+
     fn close_tab(&mut self, id: u64) {
         let Some(i) = self.tabs.iter().position(|t| t.id == id) else {
             return;
@@ -810,6 +876,16 @@ impl Window {
             Action::SaveAs => {
                 self.save_as(self.active);
             }
+            Action::Reload => {
+                let tab = self.tab();
+                if tab.path.is_some() {
+                    if tab.dirty() {
+                        self.dialog = Some(Dialog::ReloadPrompt(tab.id));
+                    } else {
+                        self.reload(self.active);
+                    }
+                }
+            }
             Action::Print => {
                 let tab = self.tab();
                 if let Err(e) = print::print(
@@ -821,6 +897,7 @@ impl Window {
                     self.toast(fill(t.print_failed, &[&e]));
                 }
             }
+            Action::ExportPdf => self.export_pdf(),
             Action::Close(id) => self.close_tab(id),
             Action::Activate(i) => {
                 self.active = i.min(self.tabs.len() - 1);
@@ -983,6 +1060,7 @@ impl Window {
             (c, Key::Equals, Action::Zoom(10)),
             (c, Key::Minus, Action::Zoom(-10)),
             (c, Key::Num0, Action::ZoomReset),
+            (Modifiers::NONE, Key::F5, Action::Reload),
             (Modifiers::NONE, Key::F11, Action::Fullscreen),
             (cs, Key::Tab, Action::Activate((self.active + n - 1) % n)),
             (c, Key::Tab, Action::Activate((self.active + 1) % n)),
@@ -1582,8 +1660,12 @@ impl Window {
                     item(ui, &mut actions, t.open, "Ctrl+O", Action::Open);
                     item(ui, &mut actions, t.save, "Ctrl+S", Action::Save);
                     item(ui, &mut actions, t.save_as, "Ctrl+Shift+S", Action::SaveAs);
+                    ui.add_enabled_ui(self.tabs[self.active].path.is_some(), |ui| {
+                        item(ui, &mut actions, t.reload, "F5", Action::Reload);
+                    });
                     ui.separator();
                     item(ui, &mut actions, t.print, "Ctrl+P", Action::Print);
+                    item(ui, &mut actions, t.export_pdf, "", Action::ExportPdf);
                     ui.separator();
                     item(
                         ui,
@@ -1914,12 +1996,12 @@ impl Window {
 
     // ── Dialogs ───────────────────────────────────────────────────────
 
-    fn heading(ui: &mut Ui, text: &str) {
+    fn heading(ui: &mut Ui, text: &str, color: Color32) {
         ui.vertical_centered(|ui| {
             ui.label(
                 RichText::new(text)
                     .font(FontId::new(22.0, family(theme::NEON)))
-                    .color(TEXT),
+                    .color(color),
             )
         });
     }
@@ -1944,7 +2026,7 @@ impl Window {
                 let response = modal("save-prompt").show(ctx, |ui| {
                     ui.set_width(380.0);
                     ui.spacing_mut().item_spacing.y = 14.0;
-                    Self::heading(ui, &fill(t.save_prompt, &[&name]));
+                    Self::heading(ui, &fill(t.save_prompt, &[&name]), TEXT);
                     ui.vertical_centered(|ui| {
                         ui.label(RichText::new(t.save_prompt_hint).size(13.0).color(MUTED))
                     });
@@ -1976,6 +2058,36 @@ impl Window {
                         self.closing = false;
                         None
                     }
+                }
+            }
+            Dialog::ReloadPrompt(id) => {
+                let Some(i) = self.tabs.iter().position(|tab| tab.id == id) else {
+                    return;
+                };
+                let name = self.tabs[i].title(t.untitled);
+                let mut choice = None;
+                let response = modal("reload-prompt").show(ctx, |ui| {
+                    ui.set_width(380.0);
+                    ui.spacing_mut().item_spacing.y = 14.0;
+                    Self::heading(ui, &fill(t.reload_prompt, &[&name]), theme::DANGER);
+                    ui.vertical_centered(|ui| {
+                        ui.label(RichText::new(t.reload_prompt_hint).size(13.0).color(MUTED))
+                    });
+                    choice = theme::button_row(
+                        ui,
+                        &[
+                            (t.reload, ButtonKind::Danger),
+                            (t.cancel, ButtonKind::Normal),
+                        ],
+                    );
+                });
+                match choice {
+                    Some(0) => {
+                        self.reload(i);
+                        None
+                    }
+                    None if !response.should_close() => Some(Dialog::ReloadPrompt(id)),
+                    _ => None,
                 }
             }
             Dialog::Settings => {
@@ -2054,7 +2166,7 @@ impl Window {
                 let response = modal("changelog").show(ctx, |ui| {
                     ui.set_width((screen.width() * 0.9).min(720.0));
                     ui.spacing_mut().item_spacing.y = 14.0;
-                    Self::heading(ui, t.changelog);
+                    Self::heading(ui, t.changelog, TEXT);
                     let (rect, _) = ui.allocate_exact_size(
                         vec2(ui.available_width(), (screen.height() * 0.62).min(560.0)),
                         Sense::hover(),
@@ -2077,7 +2189,7 @@ impl Window {
                 let response = modal("go-to").show(ctx, |ui| {
                     ui.set_width(300.0);
                     ui.spacing_mut().item_spacing.y = 14.0;
-                    Self::heading(ui, t.go_to.trim_end_matches('…'));
+                    Self::heading(ui, t.go_to.trim_end_matches('…'), TEXT);
                     ui.vertical_centered(|ui| {
                         let field = theme::field(
                             ui,

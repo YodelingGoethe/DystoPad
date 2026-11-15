@@ -1,11 +1,19 @@
 # Status
 
-Last updated: 2026-11-11
+Last updated: 2026-11-15
 
 ## Where things stand
 
-- **App:** DystoPad 1.2.1, on `main` since 2026-11-11, not tagged yet. 1.2.0 wasn't tagged either: its Linux CI job failed three times because GitHub's Ubuntu runner couldn't reach Ubuntu's package servers, and those runs are gone from GitHub since. 1.2.1 fixes snapping on Windows across monitors with different scaling: the window no longer jumps between them, and it snaps to half of a monitor with less scaling. CI passed on Windows and Linux for it (run 43087137399); it waits for the owner to tag it. 1.2.0: tabs move between windows as in Windows Notepad: off the strip into a new window, onto another window's strip, or along the strip to reorder. The preview fills the window (Settings can keep GitHub's column in split view), and wide tables wrap their cells. Ctrl+Alt types what AltGr types on Windows. 1.1.0 (2026-10-31) moved the tabs into the title bar, as in Windows Notepad (the window draws its own frame buttons, moves, maximizes and resizes itself). 1.0.0 (2026-10-28) was the Rust rewrite of Dystonotepad 0.1.0, with everything from the rewrite brief: the rename and new ".Md" icon, the list-heading bug fix, GitHub's code block styling, first-words tab names, the resizable split, the blue unsaved dot and the GPL license.
-- **Stack:** Rust 2024, eframe/egui 0.37 (wgpu), pulldown-cmark, syntect, rfd for the file dialogs, interprocess for the single instance; on Windows, winit's message hook and windows-sys (`src/win32.rs`).
+- **App:** DystoPad 1.3.0, on `main` since 2026-11-15, not tagged yet; 1.2.0 and 1.2.1 weren't tagged either, so their changelog entries go out with 1.3.0. 1.3.0 adds F5 to reload the file from disk (asking first if the tab has unsaved changes), Mermaid diagrams in the preview and on paper, and File → Export as PDF. Without Mermaid's code (merman, about 120 crates, many shared) the exe was 16 MB; it is 37 MB now, the setup 12 MB instead of 6.
+- **Why 1.2.0's Linux CI failed** (2026-11-11, found in the local session log, since GitHub deleted the runs): all three attempts died in the `System libraries` step with `Temporary failure resolving 'azure.archive.ubuntu.com'`, apt's exit code 100, after hanging 36 to 66 minutes each. The runner couldn't look up the address of GitHub's own Ubuntu mirror on Azure, a known and recurring problem with GitHub's runners; nothing of DystoPad was compiled, and the same workflow passed for 1.2.1 that evening. Since 1.3.0, both workflows give that step 10 minutes and apt 3 retries, so an outage fails fast: re-run the job (`gh run rerun <id> --failed`). The release workflow keeps its release a hidden draft until every build passes.
+- 1.2.1 fixes snapping on Windows across monitors with different scaling: the window no longer jumps between them, and it snaps to half of a monitor with less scaling. CI passed on Windows and Linux for it (run 43087137399). 1.2.0: tabs move between windows as in Windows Notepad: off the strip into a new window, onto another window's strip, or along the strip to reorder. The preview fills the window (Settings can keep GitHub's column in split view), and wide tables wrap their cells. Ctrl+Alt types what AltGr types on Windows. 1.1.0 (2026-10-31) moved the tabs into the title bar, as in Windows Notepad (the window draws its own frame buttons, moves, maximizes and resizes itself). 1.0.0 (2026-10-28) was the Rust rewrite of Dystonotepad 0.1.0, with everything from the rewrite brief: the rename and new ".Md" icon, the list-heading bug fix, GitHub's code block styling, first-words tab names, the resizable split, the blue unsaved dot and the GPL license.
+- **Stack:** Rust 2024, eframe/egui 0.37 (wgpu), pulldown-cmark, syntect, merman (Mermaid to SVG, drawn by egui_extras' resvg), rfd for the file dialogs, interprocess for the single instance; on Windows, winit's message hook and windows-sys (`src/win32.rs`).
+- Verified on 2026-11-15 for 1.3.0 (Windows 11 at 125 % scaling), driving the debug build with simulated keys and mouse and checking screenshots, in a test data folder:
+  - `cargo test` (45 tests) passes; `cargo build --release` gives a 37 MB `dystopad.exe`, `makensis` a 12 MB setup. The release exe starts and shows the diagrams.
+  - Mermaid: a flowchart, a sequence diagram and a pie chart inside a list item show as diagrams with their labels, centered; a broken one shows its code. Typing into a diagram in Split view redraws it with every key, half-typed states included; after 78 more keys and deleting them again the memory use was unchanged (266 MB). merman rendered 600 half-typed diagrams without a panic, in at most 2 ms each (release builds abort on a panic).
+  - F5 on an unsaved tab asks "Reload diagrams.md?" with a red Reload button: Cancel keeps the changes and the blue dot, Reload brings back the file and clears the dot. After the file was changed by another program, F5 on the saved tab shows the change. Reload is greyed out in the File menu for a tab without a file.
+  - File → Export as PDF… through the real save dialog wrote a 115 KB, 2-page PDF in 1.5 s; no Edge process is left over. The page Edge printed, rendered with headless Edge, shows the diagrams in Mermaid's light colors and the broken one as code. The PDF itself wasn't opened (no PDF viewer here).
+  - Not tried: Export as PDF on Linux, and without Edge or Chrome installed (it should show a toast that points to Print); Mermaid diagram types other than these three; a very large diagram (it's laid out on the UI thread on every change).
 - Verified on 2026-11-11 for 1.2.1 (Windows 11, four monitors: the main one 2560×1440 at 125 %, one of the same size at 100 % to its right, 1920×1080 at 100 % to its left, a portrait one), driving the debug build with simulated keys and mouse and logging the window's rect:
   - `cargo test` (42 tests) passes.
   - Before the fix, Win+Right from the right half of the main screen left the window straddling both screens at the main screen's size (winit moved it back). Now Win+Right and Win+Left across all three landscape screens give exactly the half: 1280×1380 at 125 %, 1280×1392 and 960×1032 at 100 % (960 used to come out as 1125, the minimum width at 125 %).
@@ -47,7 +55,10 @@ Last updated: 2026-11-11
 - Files in UTF-16 or Windows-1252 are read correctly but saved as UTF-8 (`shortcut:` in `src/files.rs`).
 - Find has match case and whole word, but no regular expressions (Dystonotepad's CodeMirror search had them).
 - The preview shows only the text, line breaks and images of HTML in a document; images inside table cells show their alt text. It lays out the whole document every frame, which is fine for notes but slow for very long files.
-- No scroll sync between the editor and the preview, no spellcheck, no Mermaid or math.
+- No scroll sync between the editor and the preview, no spellcheck, no math.
+- Mermaid diagrams use Mermaid's dark theme in the preview and are images: their text can't be selected, and links in them can't be clicked. A diagram is laid out again on the UI thread whenever its code changes.
+- Export as PDF blocks the window for about a second while the browser prints. On Linux it needs Chrome or Chromium on the `PATH`; a snap Chromium may not be able to read the page in the temp folder (not tried).
+- F5 keeps the cursor at the same character offset, not the same line, when the file changed above it.
 - A dragged tab's ghost shows only inside its own window (egui draws nothing outside its windows); a new window appears when the tab is let go, rather than following the mouse as in Notepad. The strip doesn't scroll while a tab is dragged to its edge.
 - Table cells wrap when the table is too wide, but a centered or right-aligned column aligns the cell's text block, not each wrapped line.
 - Undo history isn't kept across restarts. The window size and position aren't remembered; it opens at 1440×900, or maximized on small screens.
@@ -56,8 +67,10 @@ Last updated: 2026-11-11
 
 ## Next steps (suggested, not yet agreed with the owner)
 
-0. When the owner says so, tag `v1.2.1` and push the tag (1.2.0 was never released, so its changelog entry goes out with 1.2.1's); if that's not on 2026-11-11, change the date of 1.2.1 in the changelog first.
-1. Use the new title bar for a while: moving, snapping, resizing, several monitors.
-2. Install the setup from the release, check "Open with" for `.txt` and `.md`, then uninstall Dystonotepad.
-3. Start the AppImage on a Linux desktop, and check the title bar there.
-4. Use several windows for a while: tearing tabs off, merging them back, closing windows with unsaved tabs.
+0. When CI passes on Linux and the owner says so, tag `v1.3.0` and push the tag (1.2.0 and 1.2.1 were never released, so their changelog entries go out with it); if that's not on 2026-11-15, change the date of 1.3.0 in the changelog first.
+1. Decide whether the exe may stay at 37 MB. To shrink it: build merman's crates with `opt-level = "s"` (a profile override in `Cargo.toml`), or turn on only some of its diagram types instead of `all-diagrams`.
+2. Use Mermaid diagrams and Export as PDF on real notes for a while.
+3. Use the new title bar for a while: moving, snapping, resizing, several monitors.
+4. Install the setup from the release, check "Open with" for `.txt` and `.md`, then uninstall Dystonotepad.
+5. Start the AppImage on a Linux desktop, and check the title bar and Export as PDF there.
+6. Use several windows for a while: tearing tabs off, merging them back, closing windows with unsaved tabs.

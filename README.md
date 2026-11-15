@@ -4,7 +4,7 @@ A small notepad for the desktop, in the neon-on-black look of the Dysto apps, wi
 
 ![DystoPad in Markdown mode: the editor on the left, the preview on the right](docs/screenshot.png)
 
-- **A plain notepad:** tabs, open and save, undo and redo, find and replace, go to line, word wrap, print and zoom. The status bar shows the line, column, character count and zoom.
+- **A plain notepad:** tabs, open, save and reload, undo and redo, find and replace, go to line, word wrap, print, PDF export and zoom. The status bar shows the line, column, character count and zoom.
 - **Tabs stay open until you close them,** unsaved text included, even across restarts. An unsaved tab is named after its first words, as in Notepad. Files opened from Explorer ("Open with") or dropped on the window open as a new tab in the running window.
 - **Tabs move between windows,** as in Notepad: drag a tab off the strip into a window of its own, onto another window's tabs, or along the strip to reorder.
 - **Markdown mode:** the **Markdown** switch in the bottom right turns a tab into a Markdown editor with highlighting, next to a live preview in GitHub's dark style that fills the window. The switch at the top shows the editor, both, or only the preview; drag the line between them to resize. A format bar adds headings, lists, bold, italic, strikethrough, links and tables.
@@ -36,6 +36,7 @@ Coming from Dystonotepad? DystoPad takes over its open tabs, unsaved text includ
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Ctrl+F / Ctrl+H | Find / Replace |
 | Ctrl+G | Go to line |
+| F5 | Reload the file from disk (asks first if the tab has unsaved changes) |
 | Ctrl+P | Print |
 | Ctrl +/− / Ctrl+0, Ctrl+mouse wheel | Zoom in, out, reset |
 | Tab / Shift+Tab | Indent / outdent the line or the selected lines |
@@ -49,7 +50,7 @@ In Markdown mode:
 | Tab / Shift+Tab | Nests or un-nests a list item, from anywhere in it |
 | Ctrl+B / Ctrl+I / Ctrl+K | Bold / italic / link |
 
-The preview renders GitHub-flavored Markdown the way GitHub shows it: tables, task lists, strikethrough, footnotes, alerts (`> [!NOTE]`), bare links, and code blocks in GitHub's colors. Images and links relative to the file work, and web links open in the browser. HTML in a document shows its text and images. Printing opens the document in your browser, ready to print: Markdown as GitHub's light style, plain text as it is.
+The preview renders GitHub-flavored Markdown the way GitHub shows it: tables, task lists, strikethrough, footnotes, alerts (`> [!NOTE]`), bare links, code blocks in GitHub's colors, and [Mermaid](https://mermaid.js.org) diagrams (a `mermaid` code block). Images and links relative to the file work, and web links open in the browser. HTML in a document shows its text and images. Printing opens the document in your browser, ready to print: Markdown as GitHub's light style, plain text as it is. File → Export as PDF saves the same pages as a PDF; it uses Microsoft Edge, or Chrome or Chromium on Linux, without opening a window.
 
 Files are read as UTF-8, UTF-16 (with a BOM) or, failing that, Windows-1252, and saved as UTF-8 with their original line endings (CRLF or LF).
 

@@ -9,6 +9,7 @@ mod highlight;
 mod i18n;
 mod icons;
 mod markdown;
+mod mermaid;
 mod preview;
 mod print;
 mod search;

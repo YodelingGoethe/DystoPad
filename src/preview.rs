@@ -17,7 +17,7 @@ use pulldown_cmark::Alignment;
 use crate::highlight::{self, Span};
 use crate::markdown::{self, Alert, Block, Doc, Inlines, Item, Piece, Style};
 use crate::theme::{GH, GH_BOLD, MONO_BOLD, family};
-use crate::{files, format, icons};
+use crate::{files, format, icons, mermaid};
 
 const fn rgba(hex: u32, a: u8) -> Color32 {
     Color32::from_rgba_unmultiplied_const((hex >> 16) as u8, (hex >> 8) as u8, hex as u8, a)
@@ -39,8 +39,16 @@ pub struct Preview {
     doc: Doc,
     /// Highlighting is slow, so a code block keeps its colors while other parts of the document change.
     code: HashMap<u64, Arc<Vec<Span>>>,
+    /// Mermaid diagrams as SVG (`None` if they have errors) and whether the document still has them.
+    mermaid: HashMap<u64, Diagram>,
     /// A `#anchor` that was clicked; the preview scrolls there when it draws it.
     scroll_to: Option<String>,
+}
+
+type Diagram = (Option<Arc<[u8]>>, bool);
+
+fn diagram_uri(hash: u64) -> String {
+    format!("bytes://mermaid-{hash:x}.svg")
 }
 
 /// How a piece of text looks where it is.
@@ -81,7 +89,8 @@ impl Preview {
         id: impl egui::AsIdSalt,
     ) -> Option<String> {
         let h = hash(text);
-        if h != self.hash {
+        let changed = h != self.hash;
+        if changed {
             self.hash = h;
             self.doc = markdown::parse(&format::for_preview(text));
             if self.code.len() > 256 {
@@ -94,6 +103,7 @@ impl Preview {
             links: &self.doc.links,
             base: path,
             code: &mut self.code,
+            mermaid: &mut self.mermaid,
             scroll_to: &mut self.scroll_to,
             clicked: None,
             n: 0,
@@ -135,7 +145,18 @@ impl Preview {
                     ui.add_space(64.0 * z);
                 });
         });
-        r.clicked
+        let clicked = r.clicked;
+        // Each version of a diagram is its own image: free the ones the document no longer has.
+        if changed {
+            self.mermaid.retain(|h, (_, seen)| {
+                let keep = std::mem::take(seen);
+                if !keep {
+                    ui.ctx().forget_image(&diagram_uri(*h));
+                }
+                keep
+            });
+        }
+        clicked
     }
 }
 
@@ -144,6 +165,7 @@ struct Render<'a> {
     links: &'a [String],
     base: Option<&'a Path>,
     code: &'a mut HashMap<u64, Arc<Vec<Span>>>,
+    mermaid: &'a mut HashMap<u64, Diagram>,
     scroll_to: &'a mut Option<String>,
     clicked: Option<String>,
     /// Numbers the code blocks, for their scroll positions.
@@ -494,6 +516,22 @@ impl Render<'_> {
         let size = 16.0 * z * 0.85;
         let pad = 16.0 * z;
         let code = code.strip_suffix('\n').unwrap_or(code);
+        if lang.eq_ignore_ascii_case("mermaid") {
+            let h = hash(code);
+            let (svg, seen) = self.mermaid.entry(h).or_insert_with(|| {
+                let svg = mermaid::svg(code, true, &format!("m{h:x}"));
+                (svg.map(|s| s.into_bytes().into()), false)
+            });
+            *seen = true;
+            // A diagram with errors shows its code, as on GitHub.
+            if let Some(svg) = svg.clone() {
+                let image = egui::Image::from_bytes(diagram_uri(h), egui::load::Bytes::Shared(svg))
+                    .fit_to_original_size(z)
+                    .max_width(ui.available_width());
+                ui.vertical_centered(|ui| ui.add(image));
+                return;
+            }
+        }
         let spans = self
             .code
             .entry(hash((lang, code)))

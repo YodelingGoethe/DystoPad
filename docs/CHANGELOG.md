@@ -2,6 +2,12 @@
 
 Versions are `major.minor.hotfix`. Each version is a `vX.Y.Z` tag on the Releases page, with a Windows installer, a portable Windows `.exe` and a Linux AppImage.
 
+## 1.3.0 (2026-11-15)
+
+- **F5 reloads the file** from disk, for example after another program changed it. If the tab has unsaved changes, DystoPad asks first. It's also in the File menu.
+- **Mermaid diagrams:** a `mermaid` code block shows as a diagram in the preview, as on GitHub: flowcharts, sequence diagrams, pie charts and the other Mermaid diagram types. A diagram with a mistake in it shows its code instead. Printed, diagrams come out in light colors.
+- **Export as PDF** in the File menu saves the document as a PDF, laid out like the printout. It uses Microsoft Edge in the background (on Linux, Chrome or Chromium), so it needs one of them installed.
+
 ## 1.2.1 (2026-11-11)
 
 - **Fixed:** on Windows, snapping the window onto a monitor with different scaling (Win+arrow keys, or dragging it to the screen's edge) no longer makes it jump back and forth between the two monitors. It now fills exactly the half or quarter of the screen it was snapped to.
