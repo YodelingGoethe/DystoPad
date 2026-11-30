@@ -25,9 +25,9 @@ jobs:
       - name: Create draft release
         run: |
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "DystoPad $GITHUB_REF_NAME" --notes \
-            "**Windows:** \`DystoPad_…_x64-setup.exe\` installs the app and adds it to \"Open with\" for \`.txt\` and \`.md\` files. \`DystoPad_…_x64-portable.exe\` is the same app without installing: put it anywhere and run it. Windows warns on the first start because the app isn't signed: More info, then Run anyway.
+            "**Windows:** \`DystoPad_…_x64-setup.exe\` installs the app and adds it to \"Open with\" for text, Markdown and code files. \`DystoPad_…_x64-portable.exe\` is the same app without installing: put it anywhere and run it. Windows warns on the first start because the app isn't signed: More info, then Run anyway.
 
-          **Linux:** on Debian, Ubuntu and their relatives, install the \`.deb\` (\`sudo apt install ./DystoPad_…_amd64.deb\`): it adds DystoPad to the app menu and to \"Open with\" for text and Markdown files. Elsewhere, download the \`.AppImage\`, make it executable (\`chmod +x\`) and run it."
+          **Linux:** on Debian, Ubuntu and their relatives, install the \`.deb\` (\`sudo apt install ./DystoPad_…_amd64.deb\`): it adds DystoPad to the app menu and to \"Open with\" for text, Markdown and code files. Elsewhere, download the \`.AppImage\`, make it executable (\`chmod +x\`) and run it."
 
   windows:
     needs: create-release

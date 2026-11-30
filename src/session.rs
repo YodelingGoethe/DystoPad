@@ -28,6 +28,8 @@ pub struct SavedTab {
     pub cursor: usize,
     pub crlf: bool,
     pub bom: bool,
+    /// The language a tab is colored in, "" for none; missing in older sessions, which take it from the file name.
+    pub code: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Default, Debug, PartialEq)]
@@ -44,6 +46,8 @@ pub struct Settings {
     /// Percent, 10 to 500.
     pub zoom: u32,
     pub wrap: bool,
+    /// Word wrap in code files, which have their own setting: code is usually read unwrapped.
+    pub code_wrap: bool,
     /// The editor's share of the width in split view.
     pub split: f32,
     /// The preview fills its pane in split view too, instead of GitHub's 980 px column. In preview view it always does.
@@ -60,6 +64,7 @@ impl Default for Settings {
             lang: Lang::En,
             zoom: 100,
             wrap: true,
+            code_wrap: false,
             split: 0.5,
             wide_split: true,
             scroll_sync: true,

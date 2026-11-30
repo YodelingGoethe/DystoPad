@@ -9,6 +9,7 @@ use std::process::Command;
 
 use pulldown_cmark::{BlockQuoteKind, CodeBlockKind, Event, Parser, Tag, TagEnd};
 
+use crate::editor::Colors;
 use crate::{format, highlight, icons, markdown, mermaid};
 
 const CSS: &str = include_str!("../assets/print/github-markdown-light.css");
@@ -45,7 +46,12 @@ fn file_url(dir: &Path) -> String {
 }
 
 fn code_html(lang: &str, code: &str) -> String {
-    let mut html = String::from("<pre><code>");
+    format!("<pre><code>{}</code></pre>\n", colored(lang, code))
+}
+
+/// Code as HTML, colored as on GitHub (light).
+fn colored(lang: &str, code: &str) -> String {
+    let mut html = String::new();
     let mut end = 0;
     for span in highlight::spans(lang, code, false) {
         html.push_str(&escape(&code[end..span.range.start]));
@@ -59,7 +65,7 @@ fn code_html(lang: &str, code: &str) -> String {
         end = span.range.end;
     }
     html.push_str(&escape(&code[end..]));
-    html + "</code></pre>\n"
+    html
 }
 
 fn markdown_html(text: &str) -> String {
@@ -223,12 +229,14 @@ fn github_markup(mut events: Vec<Event<'_>>) -> Vec<Event<'_>> {
 }
 
 /// The page to print. Documents may contain HTML, so the page allows no scripts but its own.
-pub fn page(text: &str, md: bool, title: &str, path: Option<&Path>) -> String {
+pub fn page(text: &str, colors: Colors, title: &str, path: Option<&Path>) -> String {
     let nonce = format!("{:x}", RandomState::new().hash_one(title));
-    let body = if md {
-        markdown_html(text)
-    } else {
-        format!("<pre class=\"plain\">{}</pre>", escape(text))
+    let body = match colors {
+        Colors::Markdown => markdown_html(text),
+        Colors::Code(lang) if text.len() <= highlight::MAX_CODE => {
+            format!("<pre class=\"plain\">{}</pre>", colored(lang, text))
+        }
+        _ => format!("<pre class=\"plain\">{}</pre>", escape(text)),
     };
     let base = path
         .and_then(Path::parent)
@@ -244,9 +252,9 @@ pub fn page(text: &str, md: bool, title: &str, path: Option<&Path>) -> String {
     )
 }
 
-pub fn print(text: &str, md: bool, title: &str, path: Option<&Path>) -> std::io::Result<()> {
+pub fn print(text: &str, colors: Colors, title: &str, path: Option<&Path>) -> std::io::Result<()> {
     let file = std::env::temp_dir().join("DystoPad print.html");
-    std::fs::write(&file, page(text, md, title, path))?;
+    std::fs::write(&file, page(text, colors, title, path))?;
     open::that_detached(&file)
 }
 
@@ -281,7 +289,7 @@ pub fn pdf_browser() -> Option<PathBuf> {
 pub fn export_pdf(
     browser: &Path,
     text: &str,
-    md: bool,
+    colors: Colors,
     title: &str,
     path: Option<&Path>,
     pdf: &Path,
@@ -289,7 +297,7 @@ pub fn export_pdf(
     let dir = std::env::temp_dir().join("DystoPad pdf");
     std::fs::create_dir_all(&dir)?;
     let html = dir.join("page.html");
-    std::fs::write(&html, page(text, md, title, path))?;
+    std::fs::write(&html, page(text, colors, title, path))?;
     // Printed in the temp folder first, so a failed export leaves an existing PDF alone.
     let out = dir.join("page.pdf");
     let _ = std::fs::remove_file(&out);
@@ -324,7 +332,7 @@ mod tests {
         };
         let html = page(
             "# Hi\n\n```rust\nfn x() {}\n```\n\n- \n",
-            true,
+            Colors::Markdown,
             "a <b>",
             Some(Path::new(path)),
         );
@@ -338,7 +346,7 @@ mod tests {
     fn prints_task_lists_alerts_and_footnotes_like_github() {
         let html = page(
             "- [x] done\n- [ ] open\n\n> [!TIP]\n> Hint\n\nSee[^n] and[^n].\n\n[^n]: The note.\n\n[^unused]: Gone.\n",
-            true,
+            Colors::Markdown,
             "t",
             None,
         );
@@ -363,7 +371,7 @@ mod tests {
     fn prints_mermaid_as_svg() {
         let html = page(
             "```mermaid\nflowchart LR\n  A --> B\n```\n\n```mermaid\nflowchart LR\n  A --> [\n```\n",
-            true,
+            Colors::Markdown,
             "t",
             None,
         );
@@ -375,8 +383,15 @@ mod tests {
     #[test]
     fn prints_plain_text_escaped() {
         assert!(
-            page("<script>", false, "t", None)
+            page("<script>", Colors::Plain, "t", None)
                 .contains("<pre class=\"plain\">&lt;script&gt;</pre>")
         );
+    }
+
+    #[test]
+    fn prints_code_colored() {
+        let html = page("fn x() {} // <b>\n", Colors::Code("Rust"), "t", None);
+        assert!(html.contains("<pre class=\"plain\"><span style=\"color:#cf222e\">fn</span>"));
+        assert!(html.contains("&lt;b&gt;"));
     }
 }

@@ -12,7 +12,7 @@ egui = "0.37"
 egui_extras = { version = "0.37", features = ["file", "http", "image", "svg", "svg_text"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif"] }
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
-syntect = { version = "5.3", default-features = false, features = ["default-fancy"] }
+syntect = { version = "5.3", default-features = false, features = ["default-onig"] }
 rfd = "0.17"
 interprocess = "2"
 serde = { version = "1", features = ["derive"] }
@@ -21,6 +21,7 @@ dirs = "7"
 open = "5"
 encoding_rs = "0.8"
 merman = { version = "0.10.0", default-features = false, features = ["all-diagrams", "complete-svg"] }
+two-face = { version = "0.5.3", default-features = false, features = ["syntect-onig"] }
 
 [target.'cfg(windows)'.dependencies]
 # Both already come with eframe; DystoPad needs winit's message hook and a few Windows calls (`src/win32.rs`).
@@ -42,7 +43,7 @@ name = "dystopad"
 maintainer = "YodelingGoethe"
 copyright = "YodelingGoethe, GPL-3.0-or-later"
 section = "editors"
-extended-description = "A small notepad for the desktop, in a neon-on-black look, with a Markdown mode: highlighting, a live preview in GitHub's style, Mermaid diagrams, printing and PDF export."
+extended-description = "A small notepad for the desktop, in a neon-on-black look, with a Markdown mode (highlighting, a live preview in GitHub's style, Mermaid diagrams, printing and PDF export) and syntax highlighting with line numbers for code files."
 # winit and wgpu load the keyboard, window system and graphics libraries at runtime, so $auto doesn't see them.
 depends = "$auto, libxkbcommon0, libvulkan1 | libegl1"
 assets = [

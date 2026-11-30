@@ -12,17 +12,19 @@ use egui::text::{CCursor, LayoutJob, TextWrapping};
 use egui::{
     Align, Align2, Area, Button, CentralPanel, Color32, ComboBox, Context, CursorIcon, Event,
     FontId, Frame, Id, Key, LayerId, Layout, Margin, Modal, Modifiers, Order, Panel, PointerButton,
-    Popup, Pos2, Rect, ResizeDirection, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui,
-    UiBuilder, Vec2, ViewportBuilder, ViewportCommand, ViewportId, pos2, vec2,
+    Popup, PopupCloseBehavior, Pos2, Rect, RectAlign, ResizeDirection, RichText, ScrollArea, Sense,
+    Stroke, TextEdit, Ui, UiBuilder, Vec2, ViewportBuilder, ViewportCommand, ViewportId, pos2,
+    vec2,
 };
 
+use crate::editor::Colors;
 use crate::format::{self, ListKind};
 use crate::i18n::{Dict, Lang, fill};
 use crate::preview::Preview;
 use crate::search::{self, Query};
 use crate::session::{self, SavedTab, Session, Settings, View};
 use crate::theme::{self, ButtonKind, LINE, MUTED, TEXT, fade, family, tint};
-use crate::{editor, files, icons, print, single_instance};
+use crate::{editor, files, highlight, icons, print, single_instance};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The width of the window buttons, as in Windows.
@@ -38,6 +40,8 @@ pub struct Tab {
     /// The text as it is in the file; `None` when that is unknown, which counts as unsaved.
     saved: Option<String>,
     md: bool,
+    /// The language the tab is colored in, from `highlight::languages`; only while Markdown is off.
+    code: Option<&'static str>,
     /// Ignored while Markdown is off.
     view: View,
     crlf: bool,
@@ -61,6 +65,7 @@ impl Tab {
             text: String::new(),
             saved: Some(String::new()),
             md: false,
+            code: None,
             view: View::Split,
             crlf: cfg!(windows),
             bom: false,
@@ -99,6 +104,14 @@ impl Tab {
         if self.md { self.view } else { View::Editor }
     }
 
+    fn colors(&self) -> Colors {
+        match (self.md, self.code) {
+            (true, _) => Colors::Markdown,
+            (false, Some(lang)) => Colors::Code(lang),
+            (false, None) => Colors::Plain,
+        }
+    }
+
     fn restore(saved: SavedTab) -> Self {
         let mut tab = Self::new();
         tab.md = saved.md;
@@ -123,6 +136,14 @@ impl Tab {
             }
             None => tab.set_text(saved.text),
         }
+        tab.code = match saved.code.as_deref() {
+            _ if tab.md => None,
+            Some(name) => highlight::language(name),
+            None => saved
+                .path
+                .as_deref()
+                .and_then(|p| highlight::for_file(p, &tab.text)),
+        };
         tab.path = saved.path;
         let cursor = saved.cursor.min(tab.chars);
         tab.cursor = cursor..cursor;
@@ -140,6 +161,7 @@ impl Tab {
             cursor: self.cursor.end,
             crlf: self.crlf,
             bom: self.bom,
+            code: Some(self.code.unwrap_or("").to_owned()),
         }
     }
 }
@@ -213,6 +235,7 @@ enum Action {
     Format(Fmt),
     SetView(View),
     Markdown(bool),
+    Language(Option<&'static str>),
 }
 
 enum Dialog {
@@ -269,6 +292,14 @@ struct Place {
 
 /// The smallest window, in points.
 const MIN_SIZE: [f32; 2] = [900.0, 540.0];
+
+/// What the open dialog shows first: text, Markdown and the usual code files.
+const DOC_EXTENSIONS: [&str; 44] = [
+    "txt", "md", "markdown", "rs", "toml", "c", "h", "cpp", "cc", "cxx", "hpp", "cs", "java", "kt",
+    "js", "mjs", "cjs", "jsx", "ts", "tsx", "html", "htm", "css", "scss", "json", "xml", "yaml",
+    "yml", "ini", "cfg", "ps1", "psm1", "swift", "cmake", "py", "go", "sh", "bat", "cmd", "sql",
+    "php", "rb", "lua", "lock",
+];
 
 /// How every DystoPad window is opened.
 pub fn viewport() -> ViewportBuilder {
@@ -518,6 +549,8 @@ struct Window {
     inject: Vec<Event>,
     focus_editor: bool,
     scroll_to_cursor: bool,
+    /// What's typed in the language picker's search field.
+    lang_search: String,
     session_due: Option<Instant>,
     title: String,
     fullscreen: bool,
@@ -585,6 +618,7 @@ impl Window {
             inject: Vec::new(),
             focus_editor: true,
             scroll_to_cursor: false,
+            lang_search: String::new(),
             session_due: None,
             title: String::new(),
             fullscreen: false,
@@ -612,6 +646,15 @@ impl Window {
 
     fn zoom(&self) -> f32 {
         self.settings.zoom as f32 / 100.0
+    }
+
+    /// Whether the editor wraps lines: code files have a setting of their own.
+    fn wraps(&self) -> bool {
+        if matches!(self.tab().colors(), Colors::Code(_)) {
+            self.settings.code_wrap
+        } else {
+            self.settings.wrap
+        }
     }
 
     /// Schedules the session to be written, once typing pauses.
@@ -651,6 +694,9 @@ impl Window {
                 let mut tab = Tab::new();
                 tab.md = files::is_markdown(&path);
                 tab.view = if tab.md { View::Preview } else { View::Split };
+                if !tab.md {
+                    tab.code = highlight::for_file(&path, &disk.text);
+                }
                 (tab.crlf, tab.bom) = (disk.crlf, disk.bom);
                 tab.saved = Some(disk.text.clone());
                 tab.set_text(disk.text);
@@ -672,7 +718,7 @@ impl Window {
     fn open_dialog(&mut self) {
         let t = self.t();
         let mut dialog = rfd::FileDialog::new()
-            .add_filter(t.doc_files, &["txt", "md", "markdown"])
+            .add_filter(t.doc_files, &DOC_EXTENSIONS)
             .add_filter(t.text_files, &["txt"])
             .add_filter(t.md_files, &["md", "markdown"])
             .add_filter(t.all_files, &["*"]);
@@ -712,11 +758,17 @@ impl Window {
         }
     }
 
-    /// Suggests `.md` while Markdown is on and `.txt` otherwise.
+    /// Suggests `.md` while Markdown is on, the language's extension for code and `.txt` otherwise. A file saved
+    /// under a new name is colored as its name says.
     fn save_as(&mut self, i: usize) -> bool {
         let t = self.t();
         let tab = &self.tabs[i];
-        let ext = if tab.md { "md" } else { "txt" };
+        let lang = tab.code.filter(|_| !tab.md);
+        let ext = match lang {
+            _ if tab.md => "md",
+            Some(lang) => highlight::extension(lang).unwrap_or("txt"),
+            None => "txt",
+        };
         let name = match &tab.path {
             Some(path) => {
                 let swap = path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
@@ -733,16 +785,16 @@ impl Window {
             }
             None => format!("{}.{ext}", files::safe_file_name(&tab.title(t.untitled))),
         };
-        let text_filter: (&str, &[&str]) = (t.text_files, &["txt"]);
-        let md_filter: (&str, &[&str]) = (t.md_files, &["md", "markdown"]);
-        let filters = if tab.md {
-            [md_filter, text_filter]
-        } else {
-            [text_filter, md_filter]
+        let text_filter = (t.text_files, vec!["txt"]);
+        let md_filter = (t.md_files, vec!["md", "markdown"]);
+        let filters = match lang {
+            _ if tab.md => vec![md_filter, text_filter],
+            Some(lang) => vec![(lang, highlight::extensions(lang)), text_filter],
+            None => vec![text_filter, md_filter],
         };
         let mut dialog = rfd::FileDialog::new().set_file_name(name);
-        for (label, exts) in filters {
-            dialog = dialog.add_filter(label, exts);
+        for (label, exts) in filters.into_iter().filter(|f| !f.1.is_empty()) {
+            dialog = dialog.add_filter(label, &exts);
         }
         dialog = dialog.add_filter(t.all_files, &["*"]);
         if let Some(dir) = tab.path.as_deref().and_then(|p| p.parent()) {
@@ -754,7 +806,14 @@ impl Window {
         if path.extension().is_none() {
             path.set_extension(ext);
         }
-        self.write(i, path)
+        if !self.write(i, path.clone()) {
+            return false;
+        }
+        let tab = &mut self.tabs[i];
+        if !tab.md {
+            tab.code = highlight::for_file(&path, &tab.text);
+        }
+        true
     }
 
     fn export_pdf(&mut self) {
@@ -785,7 +844,7 @@ impl Window {
         if let Err(e) = print::export_pdf(
             &browser,
             &tab.text,
-            tab.md,
+            tab.colors(),
             &title,
             tab.path.as_deref(),
             &pdf,
@@ -915,7 +974,7 @@ impl Window {
                 let tab = self.tab();
                 if let Err(e) = print::print(
                     &tab.text,
-                    tab.md,
+                    tab.colors(),
                     &tab.title(t.untitled),
                     tab.path.as_deref(),
                 ) {
@@ -1000,7 +1059,10 @@ impl Window {
                 self.save_settings();
             }
             Action::Wrap => {
-                self.settings.wrap = !self.settings.wrap;
+                let code = matches!(self.tab().colors(), Colors::Code(_));
+                let s = &mut self.settings;
+                let wrap = if code { &mut s.code_wrap } else { &mut s.wrap };
+                *wrap = !*wrap;
                 self.save_settings();
             }
             Action::Fullscreen => {
@@ -1027,7 +1089,17 @@ impl Window {
                 tab.md = on;
                 if on {
                     tab.view = View::Split;
+                    tab.code = None;
                 }
+                self.touch();
+            }
+            Action::Language(lang) => {
+                let tab = &mut self.tabs[self.active];
+                tab.code = lang;
+                if lang.is_some() {
+                    tab.md = false;
+                }
+                self.focus_editor = true;
                 self.touch();
             }
         }
@@ -1732,7 +1804,7 @@ impl Window {
                     );
                     item(ui, &mut actions, t.zoom_reset, "Ctrl+0", Action::ZoomReset);
                     ui.separator();
-                    let mut wrap = self.settings.wrap;
+                    let mut wrap = self.wraps();
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
                         ui.add_space(8.0);
@@ -1845,6 +1917,7 @@ impl Window {
             fill(t.chars, &[&tab.chars])
         };
         let mut md = tab.md;
+        let code = tab.code;
         let zoom = format!("{}%", self.settings.zoom);
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 14.0;
@@ -1854,14 +1927,76 @@ impl Window {
             ui.label(small(chars));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(4.0);
-                if theme::switch(ui, &mut md, t.markdown).changed() {
+                // Code has no Markdown mode; Markdown has no other language.
+                if code.is_none() && theme::switch(ui, &mut md, t.markdown).changed() {
                     self.actions.push(Action::Markdown(md));
+                }
+                if !md {
+                    if code.is_none() {
+                        ui.separator();
+                    }
+                    self.language_picker(ui, code);
                 }
                 ui.separator();
                 ui.label(small(zoom));
                 ui.separator();
             });
         });
+    }
+
+    /// The language the tab is colored in, with a list to pick another from: a search field over all of them.
+    fn language_picker(&mut self, ui: &mut Ui, code: Option<&'static str>) {
+        let t = self.t();
+        let name = RichText::new(code.unwrap_or(t.plain_text))
+            .size(12.0)
+            .color(MUTED)
+            .extra_letter_spacing(0.5);
+        let button = ui
+            .add(Button::new(name).frame_when_inactive(false))
+            .on_hover_text(t.syntax);
+        if button.clicked() {
+            self.lang_search.clear();
+        }
+        let search = &mut self.lang_search;
+        let mut picked = None;
+        Popup::menu(&button)
+            .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+            .align(RectAlign::TOP_END)
+            .show(|ui| {
+                ui.set_width(240.0);
+                let field = theme::field(ui, TextEdit::singleline(search).hint_text(t.find_hint));
+                if button.clicked() {
+                    field.request_focus();
+                }
+                let enter = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                let query = search.to_lowercase();
+                let mut first = None;
+                ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                    let all = std::iter::once((t.plain_text, None)).chain(
+                        highlight::languages()
+                            .into_iter()
+                            .map(|name| (name, Some(name))),
+                    );
+                    for (label, lang) in all {
+                        if !label.to_lowercase().contains(&query) {
+                            continue;
+                        }
+                        first.get_or_insert(lang);
+                        if ui.add(Button::selectable(lang == code, label)).clicked() {
+                            picked = Some(lang);
+                        }
+                    }
+                });
+                if enter && !query.is_empty() {
+                    picked = picked.or(first);
+                }
+                if picked.is_some() {
+                    ui.close();
+                }
+            });
+        if let Some(lang) = picked {
+            self.actions.push(Action::Language(lang));
+        }
     }
 
     fn workspace(&mut self, ui: &mut Ui) {
@@ -1985,7 +2120,8 @@ impl Window {
         let t = self.t();
         let ctx = ui.ctx().clone();
         let size = 15.0 * self.zoom();
-        let wrap = self.settings.wrap;
+        let wrap = self.wraps();
+        let colors = self.tabs[self.active].colors();
         let matches = self.matches();
         let current = self.current_match(&matches);
         let i = self.active;
@@ -2032,6 +2168,9 @@ impl Window {
             ..
         } = &mut self.tabs[i];
         let md = *md;
+        // Code has line numbers, in a gutter the text starts after.
+        let gutter = matches!(colors, Colors::Code(_))
+            .then(|| editor::gutter_width(ui, text.matches('\n').count() + 1, size));
         let mut scroll_to_cursor = std::mem::take(&mut self.scroll_to_cursor);
         // Lines added or removed in a numbered list renumber it, unless it's Undo or Redo bringing back old text.
         let (lines_before, undo) = ui.input(|i| {
@@ -2055,25 +2194,36 @@ impl Window {
                         buffer.as_str(),
                         if wrap { width } else { f32::INFINITY },
                         size,
-                        md,
+                        colors,
                         &matches,
                         current,
                     )
                 };
-                let output = TextEdit::multiline(text)
+                let indent = gutter.unwrap_or(0.0);
+                let field = TextEdit::multiline(text)
                     .id(id)
                     .font(FontId::monospace(size))
                     .frame(Frame::NONE.inner_margin(Margin {
-                        left: 20,
+                        left: if gutter.is_some() { 12 } else { 20 },
                         right: 20,
                         top: 14,
                         bottom: 0,
                     }))
                     .desired_width(f32::INFINITY)
-                    .min_size(vec2(pane.x, pane.y))
+                    .min_size(vec2(pane.x - indent, pane.y))
                     .lock_focus(true)
-                    .layouter(&mut layouter)
-                    .show(ui);
+                    .layouter(&mut layouter);
+                // The gutter is painted over the space left of the text field (`Margin` can't be that wide).
+                let output = if gutter.is_some() {
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        ui.add_space(indent);
+                        field.show(ui)
+                    })
+                    .inner
+                } else {
+                    field.show(ui)
+                };
                 changed |= output.response.changed();
                 if let Some(range) = output.cursor_range {
                     let [a, b] = range.sorted_cursors();
@@ -2093,6 +2243,16 @@ impl Window {
                     }
                 }
                 hl.paint_strikes(ui, &output.galley, output.galley_pos);
+                if let Some(width) = gutter {
+                    editor::paint_line_numbers(
+                        ui,
+                        &output.galley,
+                        output.galley_pos,
+                        size,
+                        width,
+                        cursor.end,
+                    );
+                }
                 if synced {
                     // Where each line starts: the first row after a line break.
                     tops.clear();
@@ -2240,6 +2400,7 @@ impl Window {
             Dialog::Settings => {
                 let mut lang = self.settings.lang;
                 let mut wrap = self.settings.wrap;
+                let mut code_wrap = self.settings.code_wrap;
                 let mut wide = self.settings.wide_split;
                 let mut sync = self.settings.scroll_sync;
                 let mut speed = self.settings.scroll_speed;
@@ -2261,6 +2422,7 @@ impl Window {
                             });
                     });
                     theme::switch(ui, &mut wrap, t.word_wrap);
+                    theme::switch(ui, &mut code_wrap, t.code_wrap);
                     theme::switch(ui, &mut wide, t.wide_split);
                     theme::switch(ui, &mut sync, t.scroll_sync);
                     let shown = format!("{speed:.2}×")
@@ -2301,10 +2463,24 @@ impl Window {
                     done = theme::button_row(ui, &[(t.done, ButtonKind::Primary)]).is_some();
                 });
                 let s = &mut self.settings;
-                let new = (lang, wrap, wide, sync, speed);
-                let old = (s.lang, s.wrap, s.wide_split, s.scroll_sync, s.scroll_speed);
+                let new = (lang, wrap, code_wrap, wide, sync, speed);
+                let old = (
+                    s.lang,
+                    s.wrap,
+                    s.code_wrap,
+                    s.wide_split,
+                    s.scroll_sync,
+                    s.scroll_speed,
+                );
                 if new != old {
-                    (s.lang, s.wrap, s.wide_split, s.scroll_sync, s.scroll_speed) = new;
+                    (
+                        s.lang,
+                        s.wrap,
+                        s.code_wrap,
+                        s.wide_split,
+                        s.scroll_sync,
+                        s.scroll_speed,
+                    ) = new;
                     self.save_settings();
                 }
                 if changelog {
@@ -2675,6 +2851,132 @@ mod tests {
                 "{pane}"
             );
         }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Where a text (or, ending in "…", the start of one) is drawn in a frame's shapes.
+    fn find_text(shapes: &[egui::epaint::ClippedShape], text: &str) -> Option<Rect> {
+        fn walk(shape: &egui::Shape, text: &str) -> Option<Rect> {
+            let found = |t: &str| match text.strip_suffix('…') {
+                Some(start) => t.starts_with(start),
+                None => t == text,
+            };
+            match shape {
+                egui::Shape::Text(t) if found(t.galley.text()) => {
+                    Some(t.galley.rect.translate(t.pos.to_vec2()))
+                }
+                egui::Shape::Vec(v) => v.iter().find_map(|s| walk(s, text)),
+                _ => None,
+            }
+        }
+        shapes.iter().rev().find_map(|c| walk(&c.shape, text))
+    }
+
+    #[test]
+    fn code_files_have_colors_line_numbers_and_a_language_picker() {
+        let dir = std::env::temp_dir().join(format!("dystopad-code-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Safety: set before anything reads it; the test touches no other environment.
+        unsafe { std::env::set_var("DYSTOPAD_DATA_DIR", &dir) };
+        let file = dir.join("main.rs");
+        let source: String = (0..400)
+            .map(|i| format!("fn f{i}() -> u32 {{ {i} }} // a comment that is fairly long, to be cut off at the right edge\n"))
+            .collect();
+        std::fs::write(&file, &source).unwrap();
+        let ctx = Context::default();
+        theme::install_fonts(&ctx);
+        let mut w = Window::new(
+            ViewportId::ROOT,
+            ViewportBuilder::default(),
+            Settings::default(),
+            vec![],
+        );
+        w.open_path(file.clone());
+        assert_eq!(w.tabs.len(), 1);
+        assert_eq!(w.tab().colors(), Colors::Code("Rust"));
+        assert!(!w.wraps(), "code isn't wrapped by default");
+        // The smallest window the app must fit.
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(1093.0, 560.0));
+        let frame = |w: &mut Window, events: Vec<Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| w.ui(ui, true));
+            out.textures_delta.clear();
+            out.shapes
+        };
+        let mut shapes = Vec::new();
+        for _ in 0..3 {
+            shapes = frame(&mut w, vec![]);
+        }
+        // Line numbers in the gutter, left of the text.
+        let one = find_text(&shapes, "1").expect("line number 1");
+        let code = find_text(&shapes, "fn f0()…").expect("the code");
+        assert!(one.right() < code.left(), "{one:?} {code:?}");
+        // The status bar names the language; its list picks another, here by searching.
+        let label = find_text(&shapes, "Rust").expect("the language in the status bar");
+        assert!(screen.contains_rect(label));
+        let click = |at: Pos2| {
+            vec![
+                Event::PointerMoved(at),
+                Event::PointerButton {
+                    pos: at,
+                    button: PointerButton::Primary,
+                    pressed: true,
+                    modifiers: Modifiers::NONE,
+                },
+                Event::PointerButton {
+                    pos: at,
+                    button: PointerButton::Primary,
+                    pressed: false,
+                    modifiers: Modifiers::NONE,
+                },
+            ]
+        };
+        frame(&mut w, click(label.center()));
+        let shapes = frame(&mut w, vec![]);
+        let popup = ctx.memory(|m| {
+            m.layer_ids()
+                .filter(|l| l.order == Order::Foreground && m.areas().is_visible(l))
+                .filter_map(|l| m.area_rect(l.id))
+                .find(|r| r.height() > 200.0)
+        });
+        let popup = popup.expect("the language list");
+        assert!(screen.contains_rect(popup), "{popup:?}");
+        assert!(find_text(&shapes, "Ada").is_some());
+        frame(&mut w, vec![Event::Text("tom".into())]);
+        let key = |key| Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        frame(&mut w, vec![key(Key::Enter)]);
+        frame(&mut w, vec![]);
+        assert_eq!(w.tab().code, Some("TOML"));
+
+        // Back to plain text: the Markdown switch is back, and the language stays plain after a restart.
+        w.run(&ctx, Action::Language(None));
+        let saved = w.tab().saved();
+        assert_eq!(saved.code.as_deref(), Some(""));
+        assert_eq!(Tab::restore(saved).code, None);
+        // A session from before code files takes the language from the file name.
+        let mut old = w.tab().saved();
+        old.code = None;
+        assert_eq!(Tab::restore(old).code, Some("Rust"));
+        w.run(&ctx, Action::Language(Some("Rust")));
+        assert_eq!(Tab::restore(w.tab().saved()).code, Some("Rust"));
+
+        // Settings, with the switch for wrapping code, still fit.
+        w.dialog = Some(Dialog::Settings);
+        for _ in 0..3 {
+            frame(&mut w, vec![]);
+        }
+        let dialog = ctx.memory(|m| m.area_rect(Id::unique("settings"))).unwrap();
+        assert!(screen.contains_rect(dialog), "{dialog:?}");
         let _ = std::fs::remove_dir_all(dir);
     }
 

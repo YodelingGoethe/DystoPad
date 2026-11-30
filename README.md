@@ -8,6 +8,7 @@ A small notepad for the desktop, in the neon-on-black look of the Dysto apps, wi
 - **Tabs stay open until you close them,** unsaved text included, even across restarts. An unsaved tab is named after its first words, as in Notepad. Files opened from Explorer ("Open with") or dropped on the window open as a new tab in the running window.
 - **Tabs move between windows,** as in Notepad: drag a tab off the strip into a window of its own, onto another window's tabs, or along the strip to reorder.
 - **Markdown mode:** the **Markdown** switch in the bottom right turns a tab into a Markdown editor with highlighting, next to a live preview in GitHub's dark style that fills the window. The switch at the top shows the editor, both, or only the preview; drag the line between them to resize. Side by side, the editor and the preview scroll together (Settings can turn that off). A format bar adds headings, lists, bold, italic, strikethrough, code, links and tables.
+- **Code files** open with syntax highlighting and line numbers, for reading code without starting an IDE: Rust, C and C++, C#, Java, JavaScript and TypeScript, HTML, CSS, JSON, XML, YAML, TOML, INI, PowerShell, Swift, Dockerfiles, CMake, Python, Go, shell scripts and about 200 more, by the file's name. The status bar shows the language; click it to pick another, or plain text. Code isn't wrapped unless you turn that on.
 - **Markdown files** (`.md`) open as their preview. Saving suggests `.md` while Markdown mode is on and `.txt` otherwise.
 - **English and German,** switchable under the gear icon, where you can also make the mouse wheel scroll faster or slower.
 
@@ -17,9 +18,9 @@ Each [release](https://github.com/YodelingGoethe/DystoPad/releases/latest) has f
 
 | File | For |
 | --- | --- |
-| `DystoPad_<version>_x64-setup.exe` | Windows, installed. Adds DystoPad to "Open with" for `.txt` and `.md` files, without changing your default apps. |
+| `DystoPad_<version>_x64-setup.exe` | Windows, installed. Adds DystoPad to "Open with" for text, Markdown and code files, without changing your default apps. |
 | `DystoPad_<version>_x64-portable.exe` | Windows, portable. No install: put it anywhere and run it. |
-| `DystoPad_<version>_amd64.deb` | Linux: Debian 12+, Ubuntu 22.04+ and their relatives, installed with `sudo apt install ./DystoPad_<version>_amd64.deb`. Adds DystoPad to the app menu and to "Open with" for text and Markdown files; `sudo apt remove dystopad` takes it out again. |
+| `DystoPad_<version>_amd64.deb` | Linux: Debian 12+, Ubuntu 22.04+ and their relatives, installed with `sudo apt install ./DystoPad_<version>_amd64.deb`. Adds DystoPad to the app menu and to "Open with" for text, Markdown and code files; `sudo apt remove dystopad` takes it out again. |
 | `DystoPad_<version>_amd64.AppImage` | Linux, any distribution. Make it executable (`chmod +x`) and run it. |
 
 The app isn't signed, so Windows warns on the first start: "More info", then "Run anyway".
@@ -79,4 +80,4 @@ The Windows installer is built with [NSIS](https://nsis.sourceforge.io): `makens
 
 DystoPad is free software under the [GNU General Public License v3.0 or later](LICENSE).
 
-It includes the fonts [Quicksand](https://github.com/andrew-paglinawan/QuicksandFamily) and [Tilt Neon](https://github.com/googlefonts/Tilt-Fonts) under the SIL Open Font License (`assets/fonts`), icons from [Lucide](https://lucide.dev) (ISC License) and GitHub's [Octicons](https://github.com/primer/octicons) (MIT License), and [github-markdown-css](https://github.com/sindresorhus/github-markdown-css) (MIT License) for printing.
+It includes the fonts [Quicksand](https://github.com/andrew-paglinawan/QuicksandFamily) and [Tilt Neon](https://github.com/googlefonts/Tilt-Fonts) under the SIL Open Font License (`assets/fonts`), icons from [Lucide](https://lucide.dev) (ISC License) and GitHub's [Octicons](https://github.com/primer/octicons) (MIT License), [github-markdown-css](https://github.com/sindresorhus/github-markdown-css) (MIT License) for printing, and the syntax definitions that [bat](https://github.com/sharkdp/bat) collects, through [two-face](https://github.com/CosmicHorrorDev/two-face) (each under its own license, listed there).

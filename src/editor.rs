@@ -1,4 +1,4 @@
-//! The text you edit: colors for Markdown and search matches, and the keys that format.
+//! The text you edit: colors for Markdown, code and search matches, line numbers, and the keys that format.
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -54,8 +54,8 @@ fn color(index: u8) -> Color32 {
 }
 
 /// Code in the editor takes the neon category colors in place of GitHub's.
-fn neon(span: &Span) -> u8 {
-    match span.color.to_array() {
+fn neon(c: Color32) -> u8 {
+    match c.to_array() {
         [0xff, 0x7b, 0x72, _] | [0x7e, 0xe7, 0x87, _] => KEYWORD,
         [0xa5, 0xd6, 0xff, _] => STRING,
         [0x79, 0xc0, 0xff, _] => NUMBER,
@@ -187,7 +187,7 @@ fn markdown(text: &str, styles: &mut Styles, code_cache: &mut HashMap<u64, Arc<V
                     .or_insert_with(|| Arc::new(highlight::spans(&lang, &joined, true)))
                     .clone();
                 for span in spans.iter() {
-                    let c = neon(span);
+                    let c = neon(span.color);
                     if c == TEXT {
                         continue;
                     }
@@ -219,12 +219,23 @@ fn mark_ends(styles: &mut Styles, r: &Range<usize>, src: &str, n: usize) {
     }
 }
 
+/// How the editor colors a tab's text.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Colors {
+    Plain,
+    Markdown,
+    /// A language from `highlight::languages`.
+    Code(&'static str),
+}
+
 /// The colored text, kept until the text, the size or the matches change.
 #[derive(Default)]
 pub struct Highlighter {
     key: u64,
     job: LayoutJob,
     code: HashMap<u64, Arc<Vec<Span>>>,
+    /// A code file's colors, updated line by line as it changes.
+    file: highlight::Code,
     /// Struck-through text, with its color: egui puts the line too low at this line height, so it is painted here.
     strikes: Vec<(Range<usize>, Color32)>,
 }
@@ -236,18 +247,18 @@ impl Highlighter {
         text: &str,
         wrap: f32,
         size: f32,
-        md: bool,
+        colors: Colors,
         matches: &[Range<usize>],
         current: Option<usize>,
     ) -> Arc<Galley> {
         let key = {
             let mut h = DefaultHasher::new();
-            (text, size.to_bits(), md, matches, current).hash(&mut h);
+            (text, size.to_bits(), colors, matches, current).hash(&mut h);
             h.finish()
         };
         if key != self.key {
             self.key = key;
-            self.job = self.build(text, size, md, matches, current);
+            self.job = self.build(text, size, colors, matches, current);
         }
         let mut job = self.job.clone();
         job.wrap.max_width = wrap;
@@ -258,16 +269,26 @@ impl Highlighter {
         &mut self,
         text: &str,
         size: f32,
-        md: bool,
+        colors: Colors,
         matches: &[Range<usize>],
         current: Option<usize>,
     ) -> LayoutJob {
         let mut styles = Styles(vec![Fmt::default(); text.len()]);
-        if md {
-            if self.code.len() > 256 {
-                self.code.clear();
+        match colors {
+            Colors::Plain => {}
+            Colors::Markdown => {
+                if self.code.len() > 256 {
+                    self.code.clear();
+                }
+                markdown(text, &mut styles, &mut self.code);
             }
-            markdown(text, &mut styles, &mut self.code);
+            Colors::Code(lang) if text.len() <= highlight::MAX_CODE => {
+                self.file.update(lang, text);
+                for (range, c) in self.file.spans() {
+                    styles.color(range, neon(c));
+                }
+            }
+            Colors::Code(_) => self.file = highlight::Code::default(),
         }
         for (i, m) in matches.iter().enumerate() {
             styles.flag(m.clone(), if Some(i) == current { CURRENT } else { MATCH });
@@ -331,6 +352,70 @@ impl Highlighter {
                 chars.next();
             }
         }
+    }
+}
+
+/// Width of the line number gutter for a text with `lines` lines.
+pub fn gutter_width(ui: &Ui, lines: usize, size: f32) -> f32 {
+    let digits = lines.max(1).ilog10() as f32 + 1.0;
+    let digit = ui.fonts_mut(|f| f.glyph_width(&FontId::monospace(size), '0'));
+    (digits.max(3.0) * digit + size * 1.6).round()
+}
+
+/// Line numbers in a gutter of `width` at the left edge of what's visible, painted over the text that scrolls under
+/// it sideways. A wrapped line has its number on its first row; the cursor's line is lit.
+pub fn paint_line_numbers(
+    ui: &Ui,
+    galley: &Galley,
+    origin: egui::Pos2,
+    size: f32,
+    width: f32,
+    cursor: usize,
+) {
+    let clip = ui.clip_rect();
+    let gutter = egui::Rect::from_x_y_ranges(clip.left()..=clip.left() + width, clip.y_range());
+    let painter = ui.painter();
+    painter.rect_filled(gutter, 0.0, theme::EDITOR_BG);
+    painter.vline(
+        gutter.right(),
+        gutter.y_range(),
+        Stroke::new(1.0, theme::hair()),
+    );
+    let current_row = galley.layout_from_cursor(CCursor::new(cursor)).row;
+    let (mut line, mut starts, mut current) = (0, true, 0);
+    for (i, row) in galley.rows.iter().enumerate() {
+        if starts {
+            line += 1;
+        }
+        if i == current_row {
+            current = line;
+        }
+        starts = row.ends_with_newline;
+    }
+    let (mut line, mut starts) = (0, true);
+    for row in &galley.rows {
+        let first = starts;
+        starts = row.ends_with_newline;
+        if !first {
+            continue;
+        }
+        line += 1;
+        let top = origin.y + row.pos.y;
+        if top > clip.bottom() {
+            break;
+        }
+        if top + row.height() < clip.top() {
+            continue;
+        }
+        let mut format = text_format(Fmt::default(), size);
+        format.color = if line == current {
+            theme::TEXT
+        } else {
+            theme::fade(theme::MUTED, 0.7)
+        };
+        let number = painter.layout_job(LayoutJob::single_section(line.to_string(), format));
+        let at = egui::pos2(gutter.right() - size * 0.8 - number.size().x, top);
+        painter.galley(at, number, theme::TEXT);
     }
 }
 

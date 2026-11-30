@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=DystoPad
-Comment=A small neon notepad with a Markdown mode
+Comment=A small neon notepad with a Markdown mode and code highlighting
 Exec=dystopad %F
 Icon=dystopad
 Terminal=false
 Categories=Utility;TextEditor;
-MimeType=text/plain;text/markdown;
+MimeType=text/plain;text/markdown;text/rust;text/x-csrc;text/x-chdr;text/x-c++src;text/x-c++hdr;text/x-csharp;text/x-java;text/javascript;application/javascript;application/x-typescript;text/html;text/css;text/x-scss;application/json;application/xml;text/xml;application/yaml;application/x-yaml;application/toml;text/x-ini;application/x-powershell;text/x-swift;text/x-dockerfile;text/x-cmake;text/x-python;text/x-python3;text/x-go;text/x-kotlin;application/x-shellscript;application/x-bat;application/sql;text/x-lua;application/x-php;application/x-ruby;text/x-patch;text/x-log;

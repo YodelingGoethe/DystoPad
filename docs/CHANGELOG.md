@@ -2,9 +2,12 @@
 
 Versions are `major.minor.hotfix`. Each version is a `vX.Y.Z` tag on the Releases page, with a Windows installer, a portable Windows `.exe`, a Linux `.deb` and a Linux AppImage.
 
-## 1.4.1
+## 1.5.0
 
-- **A `.deb` package for Linux,** for Debian, Ubuntu and their relatives: `sudo apt install ./DystoPad_1.4.1_amd64.deb` puts DystoPad in the app menu and in "Open with" for text and Markdown files, and `sudo apt remove dystopad` takes it out again. The AppImage stays for other distributions.
+- **Code files** open with syntax highlighting and line numbers, so you can read code without starting an IDE: Rust, C and C++, C#, Java, JavaScript and TypeScript, HTML, CSS, JSON, XML, YAML, TOML, INI, PowerShell, Swift, Dockerfiles, CMake, Python, Go, shell scripts and about 200 more. The language comes from the file's name; the status bar shows it, and clicking it picks another, or plain text. Code isn't wrapped unless you turn on "Word wrap in code files" in Settings or under View.
+- **Code blocks in Markdown** know more languages too, TypeScript and TOML among them.
+- **"Open with"** lists DystoPad for code files as well as text and Markdown, on Windows and Linux, without making it the default app.
+- **A `.deb` package for Linux,** for Debian, Ubuntu and their relatives: `sudo apt install ./DystoPad_1.5.0_amd64.deb` puts DystoPad in the app menu and in "Open with", and `sudo apt remove dystopad` takes it out again. The AppImage stays for other distributions.
 
 ## 1.4.0 (2026-11-30)
 
