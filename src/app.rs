@@ -1014,7 +1014,7 @@ impl Window {
         let (text, sel) = (&tab.text, tab.cursor.clone());
         let edit = match f {
             Fmt::Heading(level) => format::set_heading(text, sel, level),
-            Fmt::List(kind) => format::toggle_list(text, sel, kind),
+            Fmt::List(kind) => format::renumber(format::toggle_list(text, sel, kind)),
             Fmt::Wrap(marker) => format::toggle_wrap(text, sel, marker),
             Fmt::Link => format::insert_link(text, sel, t.link_text),
             Fmt::Table => format::insert_table(text, sel, |n| fill(t.column, &[&n])),
@@ -1924,6 +1924,17 @@ impl Window {
         } = &mut self.tabs[i];
         let md = *md;
         let mut scroll_to_cursor = std::mem::take(&mut self.scroll_to_cursor);
+        // Lines added or removed in a numbered list renumber it, unless it's Undo or Redo bringing back old text.
+        let (lines_before, undo) = ui.input(|i| {
+            let typed = i.events.iter().any(|e| {
+                matches!(e, egui::Event::Text(_) | egui::Event::Paste(_) | egui::Event::Cut)
+                    || matches!(e, egui::Event::Key { pressed: true, .. })
+            });
+            let undo = i.events.iter().any(|e| {
+                matches!(e, egui::Event::Key { key: egui::Key::Z | egui::Key::Y, pressed: true, modifiers, .. } if modifiers.command)
+            });
+            (typed.then(|| text.matches('\n').count()), undo)
+        });
         scroll
             .id_salt(("editor", *tab_id))
             .auto_shrink(false)
@@ -1957,6 +1968,19 @@ impl Window {
                 if let Some(range) = output.cursor_range {
                     let [a, b] = range.sorted_cursors();
                     *cursor = a.index.into()..b.index.into();
+                }
+                let lines_changed = lines_before.is_some_and(|n| n != text.matches('\n').count());
+                if output.response.changed() && md && lines_changed && !undo {
+                    let edit = format::renumber(format::Edit {
+                        text: text.clone(),
+                        sel: cursor.clone(),
+                    });
+                    if edit.text != *text {
+                        *text = edit.text;
+                        *cursor = edit.sel.clone();
+                        editor::set_selection(ui.ctx(), id, edit.sel);
+                        ui.ctx().request_repaint();
+                    }
                 }
                 hl.paint_strikes(ui, &output.galley, output.galley_pos);
                 if std::mem::take(&mut scroll_to_cursor) {

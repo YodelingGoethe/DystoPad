@@ -7,7 +7,7 @@ use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 
-use egui::text::{LayoutJob, TextFormat};
+use egui::text::{CCursor, LayoutJob, TextFormat};
 use egui::{
     Align, Color32, FontFamily, FontId, Galley, Label, Pos2, Rect, ScrollArea, Sense, Stroke, Ui,
     UiBuilder, Vec2, pos2, vec2,
@@ -43,6 +43,10 @@ pub struct Preview {
     mermaid: HashMap<u64, Diagram>,
     /// A `#anchor` that was clicked; the preview scrolls there when it draws it.
     scroll_to: Option<String>,
+    /// `scroll_to` was already there when the last frame began; one that isn't found in a whole frame is dropped.
+    scroll_waited: bool,
+    /// How far the preview is scrolled down, in points.
+    pub offset: f32,
 }
 
 type Diagram = (Option<Arc<[u8]>>, bool);
@@ -97,6 +101,10 @@ impl Preview {
                 self.code.clear();
             }
         }
+        if std::mem::replace(&mut self.scroll_waited, self.scroll_to.is_some()) {
+            self.scroll_to = None;
+            self.scroll_waited = false;
+        }
         let z = zoom;
         let mut r = Render {
             z,
@@ -109,7 +117,7 @@ impl Preview {
             n: 0,
         };
         egui::Frame::new().fill(BG).show(ui, |ui| {
-            ScrollArea::vertical()
+            self.offset = ScrollArea::vertical()
                 .id_salt(id)
                 .auto_shrink(false)
                 .show(ui, |ui| {
@@ -143,7 +151,10 @@ impl Preview {
                         });
                     });
                     ui.add_space(64.0 * z);
-                });
+                })
+                .state
+                .clamped_offset()
+                .y;
         });
         let clicked = r.clicked;
         // Each version of a diagram is its own image: free the ones the document no longer has.
@@ -379,6 +390,24 @@ impl Render<'_> {
         galley: Arc<Galley>,
         runs: &[(Range<usize>, Style)],
     ) {
+        // A footnote reference is the target of the note's way back, also while it's out of sight.
+        if let Some(want) = self
+            .scroll_to
+            .as_deref()
+            .and_then(|a| a.strip_prefix("fnref-"))
+        {
+            let at = runs.iter().find_map(|(range, st)| {
+                let target = self.links.get(st.link? as usize)?;
+                let label = target.strip_prefix("#user-content-fn-")?;
+                (label.to_lowercase() == want).then_some(range.start)
+            });
+            if let Some(b) = at {
+                let c = galley.job.text[..b].chars().count();
+                let top = pos + galley.pos_from_cursor(CCursor::new(c)).min.to_vec2();
+                let id = format!("fnref-{want}");
+                self.anchor_here(ui, top, &id);
+            }
+        }
         let rect = Rect::from_min_size(pos, galley.size());
         if !ui.is_rect_visible(rect) {
             return;
@@ -444,14 +473,6 @@ impl Render<'_> {
             }
             if ui.input(|i| i.pointer.primary_clicked()) {
                 self.follow(link);
-            }
-        }
-        // A footnote reference is the target of the note's way back.
-        for (key, r, _) in &boxes {
-            if let Some(target) = key.and_then(|k| self.links.get(k as usize)) {
-                if let Some(label) = target.strip_prefix("#user-content-fn-") {
-                    self.anchor_here(ui, r.min, &format!("fnref-{}", label.to_lowercase()));
-                }
             }
         }
     }
@@ -983,6 +1004,67 @@ mod tests {
     fn anchors_match_ids() {
         assert_eq!(anchor("#user-content-fn-1"), "fn-1");
         assert_eq!(anchor("#Hello-World"), "hello-world");
+    }
+
+    /// Clicking a footnote reference scrolls to the note, and its ↩ scrolls back to the reference.
+    #[test]
+    fn footnote_links_jump_both_ways() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut text = String::from("Text with a note[^A] here.\n\n");
+        for i in 0..80 {
+            text.push_str(&format!("Paragraph {i}\n\n"));
+        }
+        text.push_str("[^A]: The note.\n");
+        let mut p = Preview::default();
+        let frame = |p: &mut Preview, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0))),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                p.show(ui, &text, None, 1.0, true, "p");
+            });
+            out.textures_delta.clear();
+            out.platform_output.cursor_icon
+        };
+        let link_in = |p: &mut Preview, ys: Range<i32>| {
+            for y in ys.clone().step_by(5) {
+                for x in (0..400).step_by(4) {
+                    let at = pos2(x as f32, y as f32);
+                    let hand = frame(p, vec![egui::Event::PointerMoved(at)]);
+                    if hand == egui::CursorIcon::PointingHand {
+                        return at;
+                    }
+                }
+            }
+            panic!("no link in {ys:?}");
+        };
+        let click = |p: &mut Preview, pos| {
+            for pressed in [true, false] {
+                let button = egui::PointerButton::Primary;
+                let modifiers = Default::default();
+                let e = egui::Event::PointerButton {
+                    pos,
+                    button,
+                    pressed,
+                    modifiers,
+                };
+                frame(p, vec![e]);
+            }
+            for _ in 0..30 {
+                frame(p, vec![]);
+            }
+        };
+        frame(&mut p, vec![]);
+        let reference = link_in(&mut p, 30..70);
+        click(&mut p, reference);
+        assert!(p.offset > 2000.0, "scrolled to {}", p.offset);
+        let back = link_in(&mut p, 300..600);
+        click(&mut p, back);
+        assert!(p.offset < 50.0, "scrolled back to {}", p.offset);
+        assert_eq!(p.scroll_to, None);
     }
 
     /// Link and inline-code boxes assume one glyph per char, wrapped rows included.

@@ -374,6 +374,160 @@ pub fn continue_markup(text: &str, cursor: usize) -> Option<Edit> {
     ))
 }
 
+/// The width of a line's indentation, a tab counting as four.
+fn indent_width(line: &str) -> usize {
+    line.chars()
+        .take_while(|c| matches!(c, ' ' | '\t'))
+        .map(|c| if c == '\t' { 4 } else { 1 })
+        .sum()
+}
+
+/// A line that ends a list instead of continuing its paragraph: a fence, heading or quote at its start.
+fn breaks_list(line: &str) -> bool {
+    let l = line.trim_start();
+    l.starts_with("```") || l.starts_with("~~~") || l.starts_with('#') || l.starts_with('>')
+}
+
+/// The lines (byte ranges) of the list around line `k`: items, the lines indented under them, paragraph
+/// lines that continue an item, and the blank lines between them. `None` if line `k` isn't in a list.
+fn list_block(text: &str, all: &[Range<usize>], k: usize) -> Option<Range<usize>> {
+    let line = |i: usize| &text[all[i].clone()];
+    let blank = |i: usize| line(i).trim().is_empty();
+    let item = |i: usize| parse_item(line(i)).is_some_and(|it| it.kind.is_some());
+    let inner = |i: usize| !blank(i) && (item(i) || indent_width(line(i)) > 0);
+    let plain = |i: usize| !blank(i) && !inner(i) && !breaks_list(line(i));
+    // A list line at line k, or above it in the same paragraph, or next to it if it's blank.
+    let mut top = k;
+    if blank(k) {
+        top = if k > 0 && inner(k - 1) {
+            k - 1
+        } else if k + 1 < all.len() && inner(k + 1) {
+            k + 1
+        } else {
+            return None;
+        };
+    }
+    while plain(top) && top > 0 && !blank(top - 1) {
+        top -= 1;
+    }
+    if !inner(top) {
+        return None;
+    }
+    // Upwards: list lines, blanks with a list line above them, paragraph lines that continue an item.
+    let mut a = top;
+    while a > 0 {
+        let mut j = a - 1;
+        while j > 0 && blank(j) {
+            j -= 1;
+        }
+        if inner(j) {
+            a = j;
+            continue;
+        }
+        if j + 1 < a || !plain(j) {
+            break;
+        }
+        let mut p = j;
+        while p > 0 && plain(p - 1) {
+            p -= 1;
+        }
+        if p == 0 || !inner(p - 1) {
+            break;
+        }
+        a = p - 1;
+    }
+    // Downwards: list lines, paragraph lines right after a line in it, blanks followed by a list line.
+    let mut b = k.max(top);
+    while b + 1 < all.len() {
+        let j = b + 1;
+        if inner(j) || plain(j) && !blank(b) {
+            b = j;
+            continue;
+        }
+        let mut n = j;
+        while n < all.len() && blank(n) {
+            n += 1;
+        }
+        if n < all.len() && inner(n) {
+            b = n;
+            continue;
+        }
+        break;
+    }
+    Some(a..b + 1)
+}
+
+/// Numbers every numbered list in the list around the selection in order, from its first item's number on.
+/// Called after the edits that add, move or remove list items.
+pub fn renumber(edit: Edit) -> Edit {
+    let text = edit.text.as_str();
+    let mut all = Vec::new();
+    let mut start = 0;
+    for (i, c) in text.char_indices() {
+        if c == '\n' {
+            all.push(start..i);
+            start = i + 1;
+        }
+    }
+    all.push(start..text.len());
+    let cursor = byte_of(text, edit.sel.start);
+    let k = all
+        .iter()
+        .position(|l| l.end >= cursor)
+        .unwrap_or(all.len() - 1);
+    let Some(block) = list_block(text, &all, k) else {
+        return edit;
+    };
+    // Open lists, innermost last: (marker column, content column, next number and delimiter if numbered).
+    let mut open: Vec<(usize, usize, Option<(u64, u8)>)> = Vec::new();
+    let mut edits = Vec::new();
+    let mut after_blank = false;
+    for l in &all[block] {
+        let line = &text[l.clone()];
+        if line.trim().is_empty() {
+            after_blank = true;
+            continue;
+        }
+        let w = indent_width(line);
+        match parse_item(line).filter(|it| it.kind.is_some()) {
+            Some(it) => {
+                while open.last().is_some_and(|&(m, ..)| m > w) {
+                    open.pop();
+                }
+                let delim = it.marker.as_bytes()[it.marker.trim_end().len() - 1];
+                let numbered = it.kind == Some(ListKind::Numbered);
+                let sibling = open.last().filter(|&&(m, c, _)| m <= w && w < c).copied();
+                let n = match sibling {
+                    Some((_, _, Some((next, d)))) if numbered && d == delim => next,
+                    _ => it.number.unwrap_or(1),
+                };
+                if sibling.is_some() {
+                    open.pop();
+                }
+                if numbered && Some(n) != it.number {
+                    let at = l.start + it.indent.len();
+                    let digits = it.marker.bytes().take_while(u8::is_ascii_digit).count();
+                    edits.push((at..at + digits, n.to_string()));
+                }
+                let content = w + it.marker.len().max(1);
+                open.push((w, content, numbered.then_some((n + 1, delim))));
+            }
+            // A paragraph line after a blank one ends the lists it isn't indented under.
+            None if after_blank => {
+                while open.last().is_some_and(|&(_, c, _)| c > w) {
+                    open.pop();
+                }
+            }
+            None => {}
+        }
+        after_blank = false;
+    }
+    if edits.is_empty() {
+        return edit;
+    }
+    apply(text, &edits, bytes(text, &edit.sel))
+}
+
 /// Tab. In a Markdown list it nests the selected items; otherwise it types a tab, or indents every selected line.
 pub fn indent(text: &str, sel: Range<usize>, markdown: bool) -> Edit {
     let r = bytes(text, &sel);
@@ -555,6 +709,42 @@ mod tests {
         );
         assert_eq!(parse_item("-x"), None);
         assert_eq!(parse_item("2024 was"), None);
+    }
+
+    /// Renumbers the text with the cursor at `|`.
+    fn renumbered(t: &str) -> String {
+        let at = t.find('|').unwrap();
+        let text = t.replace('|', "");
+        let c = text[..at].chars().count();
+        show(renumber(Edit { text, sel: c..c }))
+    }
+
+    #[test]
+    fn renumbers_lists() {
+        // Enter after "1. a" adds a second "2.": the items below move up.
+        assert_eq!(
+            renumbered("1. a\n2. |\n2. b\n3. c\n\nAfter\n\n7. other"),
+            "1. a\n2. []\n3. b\n4. c\n\nAfter\n\n7. other"
+        );
+        // A deleted item closes the gap; the start number stays.
+        assert_eq!(renumbered("3. a\n5. b|\n6. c"), "3. a\n4. b[]\n5. c");
+        // Nested lists count on their own; the outer list counts on past them, over blanks and paragraphs.
+        assert_eq!(
+            renumbered("1. a\n    1. x\n    3. y|\n3. b\n\n   more of b\n\n5. c"),
+            "1. a\n    1. x\n    2. y[]\n2. b\n\n   more of b\n\n3. c"
+        );
+        // A paragraph line right after an item continues it; one after a blank line ends the list.
+        assert_eq!(renumbered("1. a\nlazy|\n5. b"), "1. a\nlazy[]\n2. b");
+        assert_eq!(renumbered("1. a|\n\nPara\n5. b"), "1. a[]\n\nPara\n5. b");
+        // Bullets and the other delimiter start new lists, as in the preview.
+        assert_eq!(
+            renumbered("1. a\n- b|\n5. c\n6) d"),
+            "1. a\n- b[]\n5. c\n6) d"
+        );
+        // From the middle of the list, and with the cursor in a paragraph line under an item.
+        assert_eq!(renumbered("1. a\n1. b\n1. c|"), "1. a\n2. b\n3. c[]");
+        assert_eq!(renumbered("Text|\n\n1. a\n1. b"), "Text[]\n\n1. a\n1. b");
+        assert_eq!(renumbered("9. a\n9. b|"), "9. a\n10. b[]");
     }
 
     #[test]

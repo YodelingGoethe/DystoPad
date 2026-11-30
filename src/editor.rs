@@ -358,7 +358,7 @@ fn text_format(f: Fmt, size: f32) -> TextFormat {
     }
 }
 
-// â”€â”€ Keys and edits â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Keys and edits ──────────────────────────────────────────────────
 
 /// Takes a key press with exactly these modifiers out of the input, so the text field doesn't see it.
 fn take(i: &mut InputState, key: Key, mods: Modifiers) -> bool {
@@ -392,11 +392,12 @@ pub fn keys(ui: &Ui, id: Id, text: &str, md: bool, link_text: &str) -> Option<fo
     }
     let sel = selection(ui.ctx(), id)?;
     let ctrl = Modifiers::COMMAND;
+    let lists = |e: format::Edit| if md { format::renumber(e) } else { e };
     ui.input_mut(|i| {
         if take(i, Key::Tab, Modifiers::SHIFT) {
-            Some(format::outdent(text, sel))
+            Some(lists(format::outdent(text, sel)))
         } else if take(i, Key::Tab, Modifiers::NONE) {
-            Some(format::indent(text, sel, md))
+            Some(lists(format::indent(text, sel, md)))
         } else if !md {
             None
         } else if take(i, Key::B, ctrl) {
@@ -407,7 +408,7 @@ pub fn keys(ui: &Ui, id: Id, text: &str, md: bool, link_text: &str) -> Option<fo
             Some(format::insert_link(text, sel, link_text))
         } else if sel.is_empty() && i.key_pressed(Key::Enter) {
             let edit = format::continue_markup(text, sel.start)?;
-            take(i, Key::Enter, Modifiers::NONE).then_some(edit)
+            take(i, Key::Enter, Modifiers::NONE).then(|| format::renumber(edit))
         } else {
             None
         }
