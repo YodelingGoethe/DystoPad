@@ -2,6 +2,15 @@
 
 Versions are `major.minor.hotfix`. Each version is a `vX.Y.Z` tag on the Releases page, with a Windows installer, a portable Windows `.exe` and a Linux AppImage.
 
+## 1.4.0 (2026-11-30)
+
+- **The editor and the preview scroll together** in split view. Scroll either one and the other follows to the same place, also while you type. Settings can turn it off.
+- **Scrolling speed** in Settings: the mouse wheel and touchpad scroll from half as far to three times as far.
+- **Code:** Ctrl+´ (Ctrl+\` on US keyboards) or the new button in the format bar puts the selection in backticks, or several selected lines in a code block. Again, it takes them out.
+- **Tables:** in a Markdown table, Ctrl+arrow keys go to the next cell left, right, up or down.
+- **Fixed:** numbered lists keep their numbers in order in the text when you add an item with Enter, nest or un-nest one with Tab, or remove one. Before, only the preview counted on.
+- **Fixed:** the ↩ at the end of a footnote scrolls back to where the footnote is referenced.
+
 ## 1.3.0 (2026-11-15)
 
 - **F5 reloads the file** from disk, for example after another program changed it. If the tab has unsaved changes, DystoPad asks first. It's also in the File menu.

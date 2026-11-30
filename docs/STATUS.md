@@ -1,10 +1,19 @@
 # Status
 
-Last updated: 2026-11-15
+Last updated: 2026-11-30
 
 ## Where things stand
 
-- **App:** DystoPad 1.3.0, on `main` since 2026-11-15, not tagged yet; 1.2.0 and 1.2.1 weren't tagged either, so their changelog entries go out with 1.3.0. 1.3.0 adds F5 to reload the file from disk (asking first if the tab has unsaved changes), Mermaid diagrams in the preview and on paper, and File → Export as PDF. Without Mermaid's code (merman, about 120 crates, many shared) the exe was 16 MB; it is 37 MB now, the setup 12 MB instead of 6.
+- **App:** DystoPad 1.4.0, tagged `v1.4.0` on 2026-11-30. 1.2.0, 1.2.1 and 1.3.0 were never tagged, so their changelog entries go out with 1.4.0. 1.4.0 adds linked scrolling in split view, a scrolling speed setting, Ctrl+´ (Ctrl+\` on US keyboards) and a format bar button for code, Ctrl+arrows between table cells, and fixes the numbers of numbered lists in the text and the footnote's ↩. The typing sound from the TODO list was put off (it needs `pkg-config libasound2-dev` on the Linux machine first); `docs/TODO.md` has what's left.
+- **Where it's developed:** since 2026-11-30 on Debian Linux (KDE Plasma, Wayland), not the Windows 11 machine the older notes below describe. There is no Windows toolchain, NSIS or `gh` there, and no way to take screenshots or simulate input from a Claude session; the Windows downloads come from the release workflow.
+- Verified on 2026-11-30 for 1.4.0 (Linux), with tests that drive the real code headlessly (`cargo test`, 52 tests):
+  - Footnotes: clicking the reference scrolls the preview down to the note, and the note's ↩ scrolls back up to the reference (`footnote_links_jump_both_ways`). Before the fix, the way back did nothing: the reference registered its anchor only while it was on screen. The way to the note already worked in that test, so if it still fails somewhere, it needs a document that shows it.
+  - Linked scrolling: a whole `Window` in split view gets mouse wheel events over the editor, then over the preview; each time the other pane follows, and both show the same section at the top (`split_view_scrolls_together`). The test found a deadlock (egui's memory read inside its input lock), fixed before it shipped.
+  - Renumbering, code, table navigation and the line numbers of preview blocks: unit tests in `format.rs`, `markdown.rs` and `sync.rs`.
+  - The Settings dialog, measured headlessly with egui's area rects: 395×334 points, inside 1093×560 and 1280×650.
+  - The Windows-only part (`win32::equals_is_dead`, which asks the layout whether the key left of Backspace is a dead key) was checked against windows-sys' signatures but not compiled here (`ring` needs a C compiler for the Windows target); CI compiles and tests it on Windows.
+  - Not tried in the running app: any of it by hand. On the owner's list: Ctrl+´ on the German keyboard (on Windows and on Linux; on Linux it's learned from typing ´ once and assumed for German locales until then), whether Ctrl+´ leaves a pending dead key behind (the next vowel getting an accent), linked scrolling with real documents (long code blocks and lists are one block each, interpolated inside), and the slider's feel.
+- 1.3.0 1.3.0 adds F5 to reload the file from disk (asking first if the tab has unsaved changes), Mermaid diagrams in the preview and on paper, and File → Export as PDF. Without Mermaid's code (merman, about 120 crates, many shared) the exe was 16 MB; it is 37 MB now, the setup 12 MB instead of 6.
 - **Why 1.2.0's Linux CI failed** (2026-11-11, found in the local session log, since GitHub deleted the runs): all three attempts died in the `System libraries` step with `Temporary failure resolving 'azure.archive.ubuntu.com'`, apt's exit code 100, after hanging 36 to 66 minutes each. The runner couldn't look up the address of GitHub's own Ubuntu mirror on Azure, a known and recurring problem with GitHub's runners; nothing of DystoPad was compiled, and the same workflow passed for 1.2.1 that evening. Since 1.3.0, both workflows give that step 10 minutes and apt 3 retries, so an outage fails fast: re-run the job (`gh run rerun <id> --failed`). The release workflow keeps its release a hidden draft until every build passes.
 - 1.2.1 fixes snapping on Windows across monitors with different scaling: the window no longer jumps between them, and it snaps to half of a monitor with less scaling. CI passed on Windows and Linux for it (run 43087137399). 1.2.0: tabs move between windows as in Windows Notepad: off the strip into a new window, onto another window's strip, or along the strip to reorder. The preview fills the window (Settings can keep GitHub's column in split view), and wide tables wrap their cells. Ctrl+Alt types what AltGr types on Windows. 1.1.0 (2026-10-31) moved the tabs into the title bar, as in Windows Notepad (the window draws its own frame buttons, moves, maximizes and resizes itself). 1.0.0 (2026-10-28) was the Rust rewrite of Dystonotepad 0.1.0, with everything from the rewrite brief: the rename and new ".Md" icon, the list-heading bug fix, GitHub's code block styling, first-words tab names, the resizable split, the blue unsaved dot and the GPL license.
 - **Stack:** Rust 2024, eframe/egui 0.37 (wgpu), pulldown-cmark, syntect, merman (Mermaid to SVG, drawn by egui_extras' resvg), rfd for the file dialogs, interprocess for the single instance; on Windows, winit's message hook and windows-sys (`src/win32.rs`).
@@ -55,7 +64,9 @@ Last updated: 2026-11-15
 - Files in UTF-16 or Windows-1252 are read correctly but saved as UTF-8 (`shortcut:` in `src/files.rs`).
 - Find has match case and whole word, but no regular expressions (Dystonotepad's CodeMirror search had them).
 - The preview shows only the text, line breaks and images of HTML in a document; images inside table cells show their alt text. It lays out the whole document every frame, which is fine for notes but slow for very long files.
-- No scroll sync between the editor and the preview, no spellcheck, no math.
+- No spellcheck, no math.
+- Linked scrolling matches top-level blocks; inside a long list, table or code block it interpolates, so the panes can be a few lines apart there. Renumbering keeps a list's first number, so deleting item 1 makes the list start at 2, as the preview shows it.
+- On Linux, whether the key left of Backspace is ´ (code) or = (zoom) is learned from typing: until that key is typed once without Ctrl, systems with a German locale are taken to have ´. Ctrl+\` works everywhere.
 - Mermaid diagrams use Mermaid's dark theme in the preview and are images: their text can't be selected, and links in them can't be clicked. A diagram is laid out again on the UI thread whenever its code changes.
 - Export as PDF blocks the window for about a second while the browser prints. On Linux it needs Chrome or Chromium on the `PATH`; a snap Chromium may not be able to read the page in the temp folder (not tried).
 - F5 keeps the cursor at the same character offset, not the same line, when the file changed above it.
@@ -67,10 +78,9 @@ Last updated: 2026-11-15
 
 ## Next steps (suggested, not yet agreed with the owner)
 
-0. When CI passes on Linux and the owner says so, tag `v1.3.0` and push the tag (1.2.0 and 1.2.1 were never released, so their changelog entries go out with it); if that's not on 2026-11-15, change the date of 1.3.0 in the changelog first.
-1. Decide whether the exe may stay at 37 MB. To shrink it: build merman's crates with `opt-level = "s"` (a profile override in `Cargo.toml`), or turn on only some of its diagram types instead of `all-diagrams`.
-2. Use Mermaid diagrams and Export as PDF on real notes for a while.
-3. Use the new title bar for a while: moving, snapping, resizing, several monitors.
+0. Check that the 1.4.0 release workflow passed and the release has its three downloads (re-run a failed Linux job with `gh run rerun <id> --failed` if apt's mirror was down).
+1. Try 1.4.0's features by hand (see "Not tried" above), above all Ctrl+´ on the German keyboard and linked scrolling on real notes.
+2. The typing sound: `docs/TODO.md`.
+3. Decide whether the exe may stay at 37 MB. To shrink it: build merman's crates with `opt-level = "s"` (a profile override in `Cargo.toml`), or turn on only some of its diagram types instead of `all-diagrams`.
 4. Install the setup from the release, check "Open with" for `.txt` and `.md`, then uninstall Dystonotepad.
-5. Start the AppImage on a Linux desktop, and check the title bar and Export as PDF there.
-6. Use several windows for a while: tearing tabs off, merging them back, closing windows with unsaved tabs.
+5. Start the AppImage on this Linux desktop, and check the title bar, several windows and Export as PDF there.

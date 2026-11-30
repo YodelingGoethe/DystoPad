@@ -1,15 +1,12 @@
 # TODO
-## Bugs
--  when editing a numbered list and inserting a bulletpoint bewteen two numbers, the numbers below dont update in the code, only the preview.
-- the linking in footnotes don't work, neither the reference in text nor the return arror in the footnote jump to the corresponding place in the document.
 
+## Typing sound (put off on 2026-11-30)
 
-## general changes:
-- optional typing noise, a soft, creamy quiet click.
-- selecting a textblock and pressing ctrl + ´ (german keyboard) should make the selection a code blocl (`code`)
-- when in a table, pressing ctrl + arrow navigates the table cells
-- linked scrolling in split view, meaning the preview scrols with the editor window. toggleable in settings, on per default.
-- optional scrolling speed modifyer
+An optional typing noise: a soft, creamy, quiet click. Planned settings: a switch (off by default) and a volume slider (`theme::slider` already exists, the scroll speed uses it). Each click varies a little; Enter and Backspace sound a bit deeper. The click is synthesized in code, so no sound file is needed.
 
-## Post work tasks:
-once you're done with these features, update CLAUDE.md, STATUS.md and the changelog. Give it a new version number and push to github. then run a local build for exe and the installer as well so that the bare executable sits in the release folder. Then delete all finished items from TODO.md (this document).
+What's left:
+
+1. On the Linux machine, install the build dependencies of the audio library: `sudo apt install pkg-config libasound2-dev`.
+2. Add `cpal = "0.18"` to `Cargo.toml` (on Linux it links ALSA, so CI's and the release workflow's `apt-get install` lines need `libasound2-dev` too, and the README's list of Debian packages).
+3. Write `src/sound.rs`: one output stream, opened on the first click and paused when idle; the audio callback mixes queued clicks (a short low sine "thock" with a fast decay plus a little low-passed noise). Clicks come from `Event::Text` and Enter, Backspace, Delete and Tab presses at the start of `Window::ui`, before `editor::keys` takes some of them out.
+4. Add `typing_sound` and `typing_volume` to `Settings`, the switch and slider to the Settings dialog (play a click when the volume changes), English and German strings, a changelog entry.

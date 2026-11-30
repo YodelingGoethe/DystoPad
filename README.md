@@ -7,9 +7,9 @@ A small notepad for the desktop, in the neon-on-black look of the Dysto apps, wi
 - **A plain notepad:** tabs, open, save and reload, undo and redo, find and replace, go to line, word wrap, print, PDF export and zoom. The status bar shows the line, column, character count and zoom.
 - **Tabs stay open until you close them,** unsaved text included, even across restarts. An unsaved tab is named after its first words, as in Notepad. Files opened from Explorer ("Open with") or dropped on the window open as a new tab in the running window.
 - **Tabs move between windows,** as in Notepad: drag a tab off the strip into a window of its own, onto another window's tabs, or along the strip to reorder.
-- **Markdown mode:** the **Markdown** switch in the bottom right turns a tab into a Markdown editor with highlighting, next to a live preview in GitHub's dark style that fills the window. The switch at the top shows the editor, both, or only the preview; drag the line between them to resize. A format bar adds headings, lists, bold, italic, strikethrough, links and tables.
+- **Markdown mode:** the **Markdown** switch in the bottom right turns a tab into a Markdown editor with highlighting, next to a live preview in GitHub's dark style that fills the window. The switch at the top shows the editor, both, or only the preview; drag the line between them to resize. Side by side, the editor and the preview scroll together (Settings can turn that off). A format bar adds headings, lists, bold, italic, strikethrough, code, links and tables.
 - **Markdown files** (`.md`) open as their preview. Saving suggests `.md` while Markdown mode is on and `.txt` otherwise.
-- **English and German,** switchable under the gear icon.
+- **English and German,** switchable under the gear icon, where you can also make the mouse wheel scroll faster or slower.
 
 ## Install
 
@@ -49,6 +49,10 @@ In Markdown mode:
 | Enter | Continues a list, quote or checklist; Enter on an empty item ends it |
 | Tab / Shift+Tab | Nests or un-nests a list item, from anywhere in it |
 | Ctrl+B / Ctrl+I / Ctrl+K | Bold / italic / link |
+| Ctrl+´ (Ctrl+\` on US keyboards) | Code: `inline` within a line, a code block over several lines |
+| Ctrl+arrow keys in a table | Next cell left, right, up or down |
+
+Numbered lists keep counting in order when you add, move or remove items.
 
 The preview renders GitHub-flavored Markdown the way GitHub shows it: tables, task lists, strikethrough, footnotes, alerts (`> [!NOTE]`), bare links, code blocks in GitHub's colors, and [Mermaid](https://mermaid.js.org) diagrams (a `mermaid` code block). Images and links relative to the file work, and web links open in the browser. HTML in a document shows its text and images. Printing opens the document in your browser, ready to print: Markdown as GitHub's light style, plain text as it is. File → Export as PDF saves the same pages as a PDF; it uses Microsoft Edge, or Chrome or Chromium on Linux, without opening a window.
 

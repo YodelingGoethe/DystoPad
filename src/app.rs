@@ -2243,8 +2243,6 @@ impl Window {
                 let mut wide = self.settings.wide_split;
                 let mut sync = self.settings.scroll_sync;
                 let mut speed = self.settings.scroll_speed;
-                let mut sound = self.settings.typing_sound;
-                let mut volume = self.settings.typing_volume;
                 let mut changelog = false;
                 let mut done = false;
                 let response = modal("settings").show(ctx, |ui| {
@@ -2269,11 +2267,6 @@ impl Window {
                         .replace(".00", "")
                         .replace(".50", ".5");
                     theme::slider(ui, &mut speed, 0.5..=3.0, 0.25, t.scroll_speed, &shown);
-                    theme::switch(ui, &mut sound, t.typing_sound);
-                    if sound {
-                        let shown = format!("{:.0} %", volume * 100.0);
-                        theme::slider(ui, &mut volume, 0.05..=1.0, 0.05, t.volume, &shown);
-                    }
                     ui.vertical_centered(|ui| {
                         ui.horizontal(|ui| {
                             let version =
@@ -2308,27 +2301,10 @@ impl Window {
                     done = theme::button_row(ui, &[(t.done, ButtonKind::Primary)]).is_some();
                 });
                 let s = &mut self.settings;
-                let new = (lang, wrap, wide, sync, speed, sound, volume);
-                if new
-                    != (
-                        s.lang,
-                        s.wrap,
-                        s.wide_split,
-                        s.scroll_sync,
-                        s.scroll_speed,
-                        s.typing_sound,
-                        s.typing_volume,
-                    )
-                {
-                    (
-                        s.lang,
-                        s.wrap,
-                        s.wide_split,
-                        s.scroll_sync,
-                        s.scroll_speed,
-                        s.typing_sound,
-                        s.typing_volume,
-                    ) = new;
+                let new = (lang, wrap, wide, sync, speed);
+                let old = (s.lang, s.wrap, s.wide_split, s.scroll_sync, s.scroll_speed);
+                if new != old {
+                    (s.lang, s.wrap, s.wide_split, s.scroll_sync, s.scroll_speed) = new;
                     self.save_settings();
                 }
                 if changelog {

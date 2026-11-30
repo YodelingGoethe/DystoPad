@@ -52,9 +52,6 @@ pub struct Settings {
     pub scroll_sync: bool,
     /// Scrolling with the mouse wheel or touchpad goes this many times as far.
     pub scroll_speed: f32,
-    /// A soft click for each key, at this volume (0 to 1).
-    pub typing_sound: bool,
-    pub typing_volume: f32,
 }
 
 impl Default for Settings {
@@ -67,8 +64,6 @@ impl Default for Settings {
             wide_split: true,
             scroll_sync: true,
             scroll_speed: 1.0,
-            typing_sound: false,
-            typing_volume: 0.5,
         }
     }
 }
