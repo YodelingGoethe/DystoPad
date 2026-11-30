@@ -1,5 +1,9 @@
 # TODO
 
+## Bugs
+
+- **Settings shows the wrong version** (seen 2026-11-30): the local `DystoPad_1.5.0-dev_amd64.deb` says "Version 1.4.0 · What's new" in Settings. Likely cause: the app shows the version from `Cargo.toml` at build time (`VERSION` in `src/app.rs`), and that build was made while `Cargo.toml` still said 1.4.0; `cargo deb --deb-version 1.5.0~dev` only renamed the package. The 1.5.0 release is built from `Cargo.toml` 1.5.0, so check that its Settings says 1.5.0. If it does, the fix is for preview builds: raise the version in `Cargo.toml` before building one (or show a dev build as such), so the app and the package agree.
+
 ## Typing sound (put off on 2026-11-30)
 
 An optional typing noise: a soft, creamy, quiet click. Planned settings: a switch (off by default) and a volume slider (`theme::slider` already exists, the scroll speed uses it). Each click varies a little; Enter and Backspace sound a bit deeper. The click is synthesized in code, so no sound file is needed.
