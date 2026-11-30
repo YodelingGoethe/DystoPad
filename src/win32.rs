@@ -17,7 +17,8 @@ use egui::{Context, Event};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, GetKeyboardLayout, GetKeyboardState, ToUnicodeEx, VK_CONTROL, VK_LBUTTON, VK_LMENU,
+    GetKeyState, GetKeyboardLayout, GetKeyboardState, MAPVK_VK_TO_CHAR, MAPVK_VSC_TO_VK,
+    MapVirtualKeyExW, ToUnicodeEx, VK_CONTROL, VK_LBUTTON, VK_LMENU,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CWPRETSTRUCT, CWPSTRUCT, CallNextHookEx, GetClassNameW, MSG, SWP_NOACTIVATE, SWP_NOZORDER,
@@ -105,6 +106,16 @@ pub fn hook(msg: *const std::ffi::c_void) -> bool {
         typed.push_str(&text);
     }
     false
+}
+
+/// Whether the key left of Backspace (scan code 0x0D, "=" in the US layout) is a dead key in the current layout,
+/// as ´ is in the German one.
+pub fn equals_is_dead() -> bool {
+    unsafe {
+        let layout = GetKeyboardLayout(0);
+        let vk = MapVirtualKeyExW(0x0D, MAPVK_VSC_TO_VK, layout);
+        MapVirtualKeyExW(vk, MAPVK_VK_TO_CHAR, layout) & 0x8000_0000 != 0
+    }
 }
 
 /// Call at the start of each window's frame. Removes Ctrl+Alt key presses, so they don't run shortcuts

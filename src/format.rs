@@ -278,6 +278,36 @@ pub fn toggle_list(text: &str, sel: Range<usize>, kind: ListKind) -> Edit {
     apply(text, &edits, r)
 }
 
+/// Code: a selection within a line goes between backticks, several lines into a ``` block. Again, it takes them
+/// out.
+pub fn toggle_code(text: &str, sel: Range<usize>) -> Edit {
+    let r = bytes(text, &sel);
+    // A selection that ends at the start of a line doesn't take that line.
+    let end = if r.end > r.start && text[..r.end].ends_with('\n') {
+        r.end - 1
+    } else {
+        r.end
+    };
+    if !text[r.start..end].contains('\n') {
+        return toggle_wrap(text, sel, "`");
+    }
+    let (ls, le) = (line_start(text, r.start), line_end(text, end));
+    let fence = |l: &str| l.trim_start().starts_with("```") || l.trim_start().starts_with("~~~");
+    let above = (ls > 0).then(|| line_start(text, ls - 1));
+    let below = (le < text.len()).then(|| line_end(text, le + 1));
+    if let (Some(a), Some(b)) = (above, below) {
+        if fence(&text[a..ls - 1]) && matches!(text[le + 1..b].trim(), "```" | "~~~") {
+            return apply(text, &[(a..ls, String::new()), (le..b, String::new())], r);
+        }
+    }
+    let edits = [(ls..ls, "```\n".to_owned()), (le..le, "\n```".to_owned())];
+    let (cs, ce) = (char_of(text, ls), char_of(text, le));
+    Edit {
+        text: apply(text, &edits, r).text,
+        sel: cs + 4..ce + 4,
+    }
+}
+
 /// `[selection](https://)` with the address selected, or `[text](https://)` with the text selected.
 pub fn insert_link(text: &str, sel: Range<usize>, placeholder: &str) -> Edit {
     const URL: &str = "https://";
@@ -620,6 +650,20 @@ mod tests {
         let a = byte_of(&e.text, e.sel.start);
         let b = byte_of(&e.text, e.sel.end);
         format!("{}[{}]{}", &e.text[..a], &e.text[a..b], &e.text[b..])
+    }
+
+    #[test]
+    fn code() {
+        assert_eq!(show(toggle_code("a word", 2..6)), "a `[word]`");
+        assert_eq!(show(toggle_code("a `word`", 3..7)), "a [word]");
+        assert_eq!(show(toggle_code("ab", 1..1)), "a`[]`b");
+        // Several lines become a block, selected whole; the same selection again takes the fences out.
+        let block = toggle_code("x\nfn a() {\n}\ny", 2..12);
+        assert_eq!(show(block), "x\n```\n[fn a() {\n}]\n```\ny");
+        let back = toggle_code("x\n```\nfn a() {\n}\n```\ny", 6..16);
+        assert_eq!(show(back), "x\n[fn a() {\n}]\ny");
+        // A selection that ends at the start of the next line doesn't take it.
+        assert_eq!(show(toggle_code("a\nb\nc", 0..4)), "```\n[a\nb]\n```\nc");
     }
 
     #[test]

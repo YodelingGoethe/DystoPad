@@ -180,6 +180,7 @@ enum Fmt {
     Heading(usize),
     List(ListKind),
     Wrap(&'static str),
+    Code,
     Link,
     Table,
 }
@@ -1016,6 +1017,7 @@ impl Window {
             Fmt::Heading(level) => format::set_heading(text, sel, level),
             Fmt::List(kind) => format::renumber(format::toggle_list(text, sel, kind)),
             Fmt::Wrap(marker) => format::toggle_wrap(text, sel, marker),
+            Fmt::Code => format::toggle_code(text, sel),
             Fmt::Link => format::insert_link(text, sel, t.link_text),
             Fmt::Table => format::insert_table(text, sel, |n| fill(t.column, &[&n])),
         };
@@ -1066,6 +1068,10 @@ impl Window {
             (c, Key::Tab, Action::Activate((self.active + 1) % n)),
         ];
         for (mods, key, action) in keys {
+            // Where that key is ´, Ctrl with it is code (`editor::keys`).
+            if key == Key::Equals && editor::equals_is_dead() {
+                continue;
+            }
             if ctx.input_mut(|i| i.consume_key(mods, key)) {
                 self.actions.push(action);
             }
@@ -1783,6 +1789,11 @@ impl Window {
                 Fmt::Wrap("*"),
             ),
             (&icons::STRIKE, t.strike.to_owned(), Fmt::Wrap("~~")),
+            (
+                &icons::CODE,
+                format!("{} ({})", t.code, editor::code_shortcut()),
+                Fmt::Code,
+            ),
             (&icons::LINK, format!("{} (Ctrl+K)", t.link), Fmt::Link),
             (&icons::TABLE, t.table.to_owned(), Fmt::Table),
         ];
@@ -2315,6 +2326,7 @@ impl Window {
         }
         #[cfg(windows)]
         crate::win32::type_ctrl_alt(&ctx);
+        editor::learn_layout(&ctx);
         self.receive(&ctx);
         self.shortcuts(&ctx);
         for action in std::mem::take(&mut self.actions) {

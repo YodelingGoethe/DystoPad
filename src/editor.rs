@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use egui::text::{CCursor, CCursorRange, LayoutJob, TextFormat};
 use egui::text_edit::TextEditState;
@@ -384,6 +385,53 @@ pub fn set_selection(ctx: &Context, id: Id, sel: Range<usize>) {
     state.store(ctx, id);
 }
 
+/// What the key left of Backspace (US "=") does: 0 not seen yet, 1 it's a dead key (´ on a German keyboard), 2 it
+/// types.
+static EQUALS_KEY: AtomicU8 = AtomicU8::new(0);
+
+/// Call at the start of each frame: a press of the key left of Backspace that types nothing shows a dead key there.
+/// egui only sees that key as `Key::Equals`, also where it's ´.
+pub fn learn_layout(ctx: &Context) {
+    ctx.input(|i| {
+        let pressed = i.events.iter().any(|e| {
+            matches!(e, Event::Key { physical_key: Some(Key::Equals), pressed: true, modifiers, .. }
+                if !modifiers.ctrl && !modifiers.alt && !modifiers.command)
+        });
+        if pressed {
+            let typed = i
+                .events
+                .iter()
+                .any(|e| matches!(e, Event::Text(t) if t == "=" || t == "+"));
+            EQUALS_KEY.store(if typed { 2 } else { 1 }, Ordering::Relaxed);
+        }
+    });
+}
+
+/// Whether Ctrl with the key left of Backspace is Ctrl+´ (code) rather than Ctrl+= (zoom in). Windows can tell from
+/// the keyboard layout; elsewhere it's learned from typing, and until then German systems are taken to have ´.
+pub fn equals_is_dead() -> bool {
+    #[cfg(windows)]
+    return crate::win32::equals_is_dead();
+    #[cfg(not(windows))]
+    match EQUALS_KEY.load(Ordering::Relaxed) {
+        1 => true,
+        2 => false,
+        _ => ["LC_ALL", "LC_CTYPE", "LANG"]
+            .iter()
+            .find_map(|v| std::env::var(v).ok().filter(|v| !v.is_empty()))
+            .is_some_and(|l| l.starts_with("de")),
+    }
+}
+
+/// The shortcut for code, as the keyboard has it.
+pub fn code_shortcut() -> &'static str {
+    if equals_is_dead() {
+        "Ctrl+´"
+    } else {
+        "Ctrl+`"
+    }
+}
+
 /// Tab, Shift+Tab, Enter in lists and Ctrl+B/I/K, before the text field handles keys.
 /// Returns the edit to apply, with the selection after it.
 pub fn keys(ui: &Ui, id: Id, text: &str, md: bool, link_text: &str) -> Option<format::Edit> {
@@ -406,6 +454,8 @@ pub fn keys(ui: &Ui, id: Id, text: &str, md: bool, link_text: &str) -> Option<fo
             Some(format::toggle_wrap(text, sel, "*"))
         } else if take(i, Key::K, ctrl) {
             Some(format::insert_link(text, sel, link_text))
+        } else if take(i, Key::Backtick, ctrl) || equals_is_dead() && take(i, Key::Equals, ctrl) {
+            Some(format::toggle_code(text, sel))
         } else if sel.is_empty() && i.key_pressed(Key::Enter) {
             let edit = format::continue_markup(text, sel.start)?;
             take(i, Key::Enter, Modifiers::NONE).then(|| format::renumber(edit))
