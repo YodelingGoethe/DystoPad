@@ -537,6 +537,29 @@ struct Window {
     gone: bool,
     /// The first window, closed while others stay open.
     hidden: bool,
+    /// Linked scrolling in split view.
+    sync: Sync,
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Pane {
+    #[default]
+    Editor,
+    Preview,
+}
+
+/// What linked scrolling needs from one frame to the next.
+#[derive(Default)]
+struct Sync {
+    /// The pane the user last scrolled, clicked or typed in: the other one follows it.
+    lead: Pane,
+    /// The tab and both offsets after the last frame, to see which pane moved.
+    last: Option<(u64, f32, f32)>,
+    /// An offset for the editor to scroll to in the next frame.
+    editor_target: Option<f32>,
+    /// The editor's offset and how far it can scroll, and where each line starts (from the top of its content).
+    editor: (f32, f32),
+    tops: Vec<f32>,
 }
 
 impl Window {
@@ -568,6 +591,7 @@ impl Window {
             zoom_wheel: 1.0,
             frames: 0,
             scale: 0.0,
+            sync: Sync::default(),
             shown_tab: 0,
             drag: None,
             dropped: None,
@@ -1845,14 +1869,24 @@ impl Window {
         let rect = ui
             .max_rect()
             .with_max_x(ui.max_rect().right() - RESIZE_EDGE);
+        if self.tab().shown_view() != View::Split || !self.settings.scroll_sync {
+            self.sync.last = None;
+        }
         match self.tab().shown_view() {
             View::Editor => self.editor_pane(ui, rect),
             View::Preview => self.preview_pane(ui, rect),
             View::Split => {
                 let x = (rect.left() + rect.width() * self.settings.split).round();
+                let (left, right) = (rect.with_max_x(x), rect.with_min_x(x + 1.0));
+                if self.settings.scroll_sync {
+                    self.scroll_lead(ui.ctx(), left, right);
+                }
                 // The preview first: the editor's scroll-to-cursor would otherwise scroll it too.
-                self.preview_pane(ui, rect.with_min_x(x + 1.0));
-                self.editor_pane(ui, rect.with_max_x(x));
+                self.preview_pane(ui, right);
+                self.editor_pane(ui, left);
+                if self.settings.scroll_sync {
+                    self.sync_scroll(ui.ctx());
+                }
                 // The divider, on top of both panes: drag it to share the width differently.
                 let handle =
                     Rect::from_center_size(pos2(x, rect.center().y), vec2(9.0, rect.height()));
@@ -1879,6 +1913,62 @@ impl Window {
                 );
             }
         }
+    }
+
+    /// The pane the user scrolls, clicks or types in leads linked scrolling. Called before the panes are drawn,
+    /// since a scroll area takes the wheel's movement out of the input.
+    fn scroll_lead(&mut self, ctx: &Context, editor_rect: Rect, preview_rect: Rect) {
+        let focused = ctx.memory(|m| m.has_focus(self.tab().editor_id()));
+        let lead = ctx.input(|i| {
+            let typed = focused
+                && i.events.iter().any(|e| {
+                    matches!(
+                        e,
+                        Event::Text(_) | Event::Paste(_) | Event::Key { pressed: true, .. }
+                    )
+                });
+            let scrolled = i.smooth_scroll_delta != Vec2::ZERO || i.pointer.any_down();
+            match i.pointer.hover_pos() {
+                _ if typed => Some(Pane::Editor),
+                Some(p) if scrolled && preview_rect.contains(p) => Some(Pane::Preview),
+                Some(p) if scrolled && editor_rect.contains(p) => Some(Pane::Editor),
+                _ => None,
+            }
+        });
+        self.sync.lead = lead.unwrap_or(self.sync.lead);
+    }
+
+    /// Scrolls the other pane of split view to where the leading one shows.
+    fn sync_scroll(&mut self, ctx: &Context) {
+        let sync = &mut self.sync;
+        let tab = &mut self.tabs[self.active];
+        let (e, e_max) = sync.editor;
+        let (p, p_max) = (tab.preview.offset, tab.preview.max_offset);
+        let anchors = crate::sync::anchors(&sync.tops, &tab.preview.marks, e_max, p_max);
+        let (e_moved, p_moved) = match sync.last {
+            Some((id, le, lp)) if id == tab.id => ((e - le).abs() > 0.5, (p - lp).abs() > 0.5),
+            // A tab just shown in split view: the preview goes to where the editor is.
+            _ => (true, false),
+        };
+        let (mut e_after, mut p_after) = (e, p);
+        if p_moved && sync.lead == Pane::Preview {
+            let to = crate::sync::map(&anchors, p, true);
+            if (to - e).abs() > 0.5 {
+                sync.editor_target = Some(to);
+                e_after = to;
+            }
+        } else if e_moved || sync.lead == Pane::Editor {
+            // From the editor, also while its text changes the preview's layout.
+            let to = crate::sync::map(&anchors, e, false);
+            if (to - p).abs() > 0.5 {
+                tab.preview.target = Some(to);
+                p_after = to;
+            }
+        }
+        if (e_after, p_after) != (e, p) {
+            ctx.request_repaint();
+        }
+        sync.last = Some((tab.id, e_after, p_after));
     }
 
     fn editor_pane(&mut self, ui: &mut Ui, rect: Rect) {
@@ -1923,11 +2013,16 @@ impl Window {
             self.scroll_to_cursor = true;
         }
         let pane = ui.available_size();
-        let scroll = if wrap {
+        let mut scroll = if wrap {
             ScrollArea::vertical()
         } else {
             ScrollArea::both()
         };
+        if let Some(offset) = self.sync.editor_target.take() {
+            scroll = scroll.vertical_scroll_offset(offset);
+        }
+        let synced = self.settings.scroll_sync && self.tabs[i].shown_view() == View::Split;
+        let tops = &mut self.sync.tops;
         let Tab {
             text,
             hl,
@@ -1949,10 +2044,11 @@ impl Window {
             });
             (typed.then(|| text.matches('\n').count()), undo)
         });
-        scroll
+        let out = scroll
             .id_salt(("editor", *tab_id))
             .auto_shrink(false)
             .show(ui, |ui| {
+                let origin = ui.min_rect().top();
                 let mut layouter = |ui: &Ui, buffer: &dyn egui::TextBuffer, width: f32| {
                     hl.layout(
                         ui,
@@ -1997,6 +2093,17 @@ impl Window {
                     }
                 }
                 hl.paint_strikes(ui, &output.galley, output.galley_pos);
+                if synced {
+                    // Where each line starts: the first row after a line break.
+                    tops.clear();
+                    let mut starts = true;
+                    for row in &output.galley.rows {
+                        if starts {
+                            tops.push(output.galley_pos.y + row.pos.y - origin);
+                        }
+                        starts = row.ends_with_newline;
+                    }
+                }
                 if std::mem::take(&mut scroll_to_cursor) {
                     let at = output
                         .galley
@@ -2007,6 +2114,8 @@ impl Window {
                 // Room to scroll the last line up to the middle.
                 ui.add_space(pane.y * 0.4);
             });
+        let max = (out.content_size.y - out.inner_rect.height()).max(0.0);
+        self.sync.editor = (out.state.clamped_offset().y, max);
         if changed {
             let tab = &mut self.tabs[i];
             tab.chars = tab.text.chars().count();
@@ -2132,6 +2241,10 @@ impl Window {
                 let mut lang = self.settings.lang;
                 let mut wrap = self.settings.wrap;
                 let mut wide = self.settings.wide_split;
+                let mut sync = self.settings.scroll_sync;
+                let mut speed = self.settings.scroll_speed;
+                let mut sound = self.settings.typing_sound;
+                let mut volume = self.settings.typing_volume;
                 let mut changelog = false;
                 let mut done = false;
                 let response = modal("settings").show(ctx, |ui| {
@@ -2151,6 +2264,16 @@ impl Window {
                     });
                     theme::switch(ui, &mut wrap, t.word_wrap);
                     theme::switch(ui, &mut wide, t.wide_split);
+                    theme::switch(ui, &mut sync, t.scroll_sync);
+                    let shown = format!("{speed:.2}×")
+                        .replace(".00", "")
+                        .replace(".50", ".5");
+                    theme::slider(ui, &mut speed, 0.5..=3.0, 0.25, t.scroll_speed, &shown);
+                    theme::switch(ui, &mut sound, t.typing_sound);
+                    if sound {
+                        let shown = format!("{:.0} %", volume * 100.0);
+                        theme::slider(ui, &mut volume, 0.05..=1.0, 0.05, t.volume, &shown);
+                    }
                     ui.vertical_centered(|ui| {
                         ui.horizontal(|ui| {
                             let version =
@@ -2185,8 +2308,27 @@ impl Window {
                     done = theme::button_row(ui, &[(t.done, ButtonKind::Primary)]).is_some();
                 });
                 let s = &mut self.settings;
-                if (lang, wrap, wide) != (s.lang, s.wrap, s.wide_split) {
-                    (s.lang, s.wrap, s.wide_split) = (lang, wrap, wide);
+                let new = (lang, wrap, wide, sync, speed, sound, volume);
+                if new
+                    != (
+                        s.lang,
+                        s.wrap,
+                        s.wide_split,
+                        s.scroll_sync,
+                        s.scroll_speed,
+                        s.typing_sound,
+                        s.typing_volume,
+                    )
+                {
+                    (
+                        s.lang,
+                        s.wrap,
+                        s.wide_split,
+                        s.scroll_sync,
+                        s.scroll_speed,
+                        s.typing_sound,
+                        s.typing_volume,
+                    ) = new;
                     self.save_settings();
                 }
                 if changelog {
@@ -2330,6 +2472,10 @@ impl Window {
         #[cfg(windows)]
         crate::win32::type_ctrl_alt(&ctx);
         editor::learn_layout(&ctx);
+        let speed = self.settings.scroll_speed;
+        if speed != 1.0 {
+            ctx.input_mut(|i| i.smooth_scroll_delta *= speed);
+        }
         self.receive(&ctx);
         self.shortcuts(&ctx);
         for action in std::mem::take(&mut self.actions) {
@@ -2457,6 +2603,103 @@ mod tests {
             first_words(&"long ".repeat(20)).unwrap().chars().count(),
             40
         );
+    }
+
+    /// Wheel over the editor in split view: the preview follows. Then over the preview: the editor follows.
+    #[test]
+    fn split_view_scrolls_together() {
+        let dir = std::env::temp_dir().join(format!("dystopad-test-{}", std::process::id()));
+        // Safety: set before anything reads it; the test touches no other environment.
+        unsafe { std::env::set_var("DYSTOPAD_DATA_DIR", &dir) };
+        let ctx = Context::default();
+        theme::install_fonts(&ctx);
+        egui_extras::install_image_loaders(&ctx);
+        let mut tab = Tab::new();
+        let mut text = String::new();
+        for i in 0..60 {
+            text.push_str(&format!("## Section {i}\n\nSome text for section {i}.\n\n"));
+        }
+        tab.set_text(text);
+        tab.md = true;
+        tab.view = View::Split;
+        let mut w = Window::new(
+            ViewportId::ROOT,
+            ViewportBuilder::default(),
+            Settings::default(),
+            vec![tab],
+        );
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0));
+        let frame = |w: &mut Window, events: Vec<Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| w.ui(ui, true));
+            out.textures_delta.clear();
+        };
+        let wheel = |at: Pos2| {
+            vec![
+                Event::PointerMoved(at),
+                Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: vec2(0.0, -600.0),
+                    phase: egui::TouchPhase::Move,
+                    modifiers: Modifiers::NONE,
+                    source: egui::MouseWheelSource::Wheel,
+                },
+            ]
+        };
+        for _ in 0..3 {
+            frame(&mut w, vec![]);
+        }
+        let section_at_top = |w: &Window, offset: f32, marks: bool| {
+            // The last section that starts above the offset, in the editor's lines or the preview's blocks.
+            let tab = &w.tabs[0];
+            if marks {
+                let line = tab
+                    .preview
+                    .marks
+                    .iter()
+                    .rev()
+                    .find(|m| m.1 <= offset + 1.0)
+                    .unwrap()
+                    .0;
+                line / 4
+            } else {
+                let line = w
+                    .sync
+                    .tops
+                    .iter()
+                    .rposition(|&t| t <= offset + 1.0)
+                    .unwrap();
+                line / 4
+            }
+        };
+        let mut before = 0.0;
+        for (pos, pane) in [
+            (pos2(300.0, 400.0), "editor"),
+            (pos2(900.0, 400.0), "preview"),
+        ] {
+            for _ in 0..2 {
+                frame(&mut w, wheel(pos));
+            }
+            for _ in 0..40 {
+                frame(&mut w, vec![Event::PointerMoved(pos)]);
+            }
+            let (e, p) = (w.sync.editor.0, w.tabs[0].preview.offset);
+            assert!(
+                e > before + 300.0 && p > 300.0,
+                "after scrolling the {pane}: editor {e}, preview {p}"
+            );
+            before = e;
+            assert_eq!(
+                section_at_top(&w, e, false),
+                section_at_top(&w, p, true),
+                "{pane}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -45,8 +45,13 @@ pub struct Preview {
     scroll_to: Option<String>,
     /// `scroll_to` was already there when the last frame began; one that isn't found in a whole frame is dropped.
     scroll_waited: bool,
-    /// How far the preview is scrolled down, in points.
+    /// How far the preview is scrolled down, and how far it can be, in points.
     pub offset: f32,
+    pub max_offset: f32,
+    /// Where each top-level block was drawn: its source line and its top, from the top of the content.
+    pub marks: Vec<(usize, f32)>,
+    /// An offset to scroll to in the next frame (linked scrolling).
+    pub target: Option<f32>,
 }
 
 type Diagram = (Option<Arc<[u8]>>, bool);
@@ -115,46 +120,50 @@ impl Preview {
             scroll_to: &mut self.scroll_to,
             clicked: None,
             n: 0,
+            marks: &mut self.marks,
+            origin: 0.0,
         };
+        r.marks.clear();
+        let mut area = ScrollArea::vertical().id_salt(id).auto_shrink(false);
+        if let Some(target) = self.target.take() {
+            area = area.vertical_scroll_offset(target);
+        }
         egui::Frame::new().fill(BG).show(ui, |ui| {
-            self.offset = ScrollArea::vertical()
-                .id_salt(id)
-                .auto_shrink(false)
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing = Vec2::ZERO;
-                    let width = ui.available_width();
-                    // GitHub's .markdown-body: at most 980 wide and centered, 45 padding (15 on narrow screens).
-                    let pad = if width < 768.0 * z {
-                        15.0 * z
-                    } else {
-                        45.0 * z
-                    };
-                    let outer = if full_width {
-                        width
-                    } else {
-                        width.min(980.0 * z)
-                    };
-                    let content = (outer - 2.0 * pad).max(40.0);
-                    ui.add_space(32.0 * z);
-                    ui.horizontal_top(|ui| {
-                        ui.add_space((width - outer) / 2.0 + pad);
-                        ui.vertical(|ui| {
-                            ui.set_width(content);
-                            let body = Look {
-                                size: 16.0 * z,
-                                color: FG,
-                                bold: false,
-                                line: 1.5,
-                            };
-                            r.blocks(ui, &self.doc.blocks, body, 0);
-                            r.footnotes(ui, &self.doc);
-                        });
+            let out = area.show(ui, |ui| {
+                r.origin = ui.min_rect().top();
+                ui.spacing_mut().item_spacing = Vec2::ZERO;
+                let width = ui.available_width();
+                // GitHub's .markdown-body: at most 980 wide and centered, 45 padding (15 on narrow screens).
+                let pad = if width < 768.0 * z {
+                    15.0 * z
+                } else {
+                    45.0 * z
+                };
+                let outer = if full_width {
+                    width
+                } else {
+                    width.min(980.0 * z)
+                };
+                let content = (outer - 2.0 * pad).max(40.0);
+                ui.add_space(32.0 * z);
+                ui.horizontal_top(|ui| {
+                    ui.add_space((width - outer) / 2.0 + pad);
+                    ui.vertical(|ui| {
+                        ui.set_width(content);
+                        let body = Look {
+                            size: 16.0 * z,
+                            color: FG,
+                            bold: false,
+                            line: 1.5,
+                        };
+                        r.blocks_at(ui, &self.doc.blocks, body, 0, &self.doc.lines);
+                        r.footnotes(ui, &self.doc);
                     });
-                    ui.add_space(64.0 * z);
-                })
-                .state
-                .clamped_offset()
-                .y;
+                });
+                ui.add_space(64.0 * z);
+            });
+            self.offset = out.state.clamped_offset().y;
+            self.max_offset = (out.content_size.y - out.inner_rect.height()).max(0.0);
         });
         let clicked = r.clicked;
         // Each version of a diagram is its own image: free the ones the document no longer has.
@@ -181,6 +190,9 @@ struct Render<'a> {
     clicked: Option<String>,
     /// Numbers the code blocks, for their scroll positions.
     n: usize,
+    /// Where the top-level blocks were drawn (`Preview::marks`), and the top of the content on the screen.
+    marks: &'a mut Vec<(usize, f32)>,
+    origin: f32,
 }
 
 impl Render<'_> {
@@ -197,11 +209,26 @@ impl Render<'_> {
 
     /// Blocks with GitHub's margins between them, collapsed as in CSS. The first and last have none outside.
     fn blocks(&mut self, ui: &mut Ui, blocks: &[Block], look: Look, depth: usize) {
+        self.blocks_at(ui, blocks, look, depth, &[]);
+    }
+
+    /// `blocks`, noting where each one starts if their source `lines` are given.
+    fn blocks_at(
+        &mut self,
+        ui: &mut Ui,
+        blocks: &[Block],
+        look: Look,
+        depth: usize,
+        lines: &[usize],
+    ) {
         let mut prev: Option<f32> = None;
-        for block in blocks {
+        for (i, block) in blocks.iter().enumerate() {
             let (top, bottom) = self.margins(block, depth);
             if let Some(prev) = prev {
                 ui.add_space(prev.max(top));
+            }
+            if let Some(&line) = lines.get(i) {
+                self.marks.push((line, ui.cursor().min.y - self.origin));
             }
             self.block(ui, block, look, depth);
             prev = Some(bottom);

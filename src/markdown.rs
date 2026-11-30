@@ -23,6 +23,8 @@ pub struct Doc {
     pub links: Vec<String>,
     /// In the order of their first reference; unreferenced ones are left out, as on GitHub.
     pub footnotes: Vec<Footnote>,
+    /// The source line (from 0) each of `blocks` starts on, for scrolling the editor and the preview together.
+    pub lines: Vec<usize>,
 }
 
 #[derive(Debug)]
@@ -567,7 +569,37 @@ pub fn parse(text: &str) -> Doc {
         footnote_defs: HashMap::new(),
         heading_ids: HashMap::new(),
     };
-    for event in Parser::new_ext(text, options()) {
+    // Where each line starts, and where the top-level block being read started.
+    let line_starts: Vec<usize> = std::iter::once(0)
+        .chain(text.match_indices('\n').map(|(i, _)| i + 1))
+        .collect();
+    let line_of = |b: usize| line_starts.partition_point(|&s| s <= b) - 1;
+    let mut lines = Vec::new();
+    let mut block_start: Option<usize> = None;
+    for (event, range) in Parser::new_ext(text, options()).into_offset_iter() {
+        let start = *block_start.get_or_insert(range.start);
+        let before = b.stack[0].1.len();
+        b.event(event);
+        lines.extend(std::iter::repeat_n(
+            line_of(start),
+            b.stack[0].1.len() - before,
+        ));
+        if b.stack.len() == 1 && b.inline.is_none() && b.code.is_none() && b.html.is_none() {
+            block_start = None;
+        }
+    }
+    b.flush_inline();
+    let before = b.stack[0].1.len();
+    lines.extend(std::iter::repeat_n(
+        line_of(block_start.unwrap_or(0)),
+        before - lines.len(),
+    ));
+    b.finish(lines)
+}
+
+impl Builder {
+    fn event(&mut self, event: Event) {
+        let b = self;
         match event {
             Event::Start(tag) => b.start(tag),
             Event::End(tag) => b.end(tag),
@@ -617,47 +649,53 @@ pub fn parse(text: &str) -> Doc {
             _ => {}
         }
     }
-    b.flush_inline();
-    let mut numbered: Vec<_> = b.footnote_numbers.into_iter().collect();
-    numbered.sort_by_key(|(_, n)| *n);
-    let mut footnotes = Vec::new();
-    for (label, _) in numbered {
-        if let Some(mut blocks) = b.footnote_defs.remove(&label) {
-            // The way back to the reference, at the end of the note's last paragraph.
-            let back = b.links.len() as u32;
-            b.links.push(format!("#user-content-fnref-{label}"));
-            let arrow = Style {
-                link: Some(back),
-                ..Style::default()
-            };
-            match blocks.last_mut() {
-                Some(Block::Para(Inlines(pieces)) | Block::Plain(Inlines(pieces))) => {
-                    match pieces.last_mut() {
-                        Some(Piece::Text { text, runs }) => {
-                            text.push(' ');
-                            let at = text.len();
-                            text.push('↩');
-                            runs.push((at..text.len(), arrow));
+
+    fn finish(mut self, lines: Vec<usize>) -> Doc {
+        let b = &mut self;
+        let mut numbered: Vec<_> = std::mem::take(&mut b.footnote_numbers)
+            .into_iter()
+            .collect();
+        numbered.sort_by_key(|(_, n)| *n);
+        let mut footnotes = Vec::new();
+        for (label, _) in numbered {
+            if let Some(mut blocks) = b.footnote_defs.remove(&label) {
+                // The way back to the reference, at the end of the note's last paragraph.
+                let back = b.links.len() as u32;
+                b.links.push(format!("#user-content-fnref-{label}"));
+                let arrow = Style {
+                    link: Some(back),
+                    ..Style::default()
+                };
+                match blocks.last_mut() {
+                    Some(Block::Para(Inlines(pieces)) | Block::Plain(Inlines(pieces))) => {
+                        match pieces.last_mut() {
+                            Some(Piece::Text { text, runs }) => {
+                                text.push(' ');
+                                let at = text.len();
+                                text.push('↩');
+                                runs.push((at..text.len(), arrow));
+                            }
+                            _ => pieces.push(Piece::Text {
+                                text: "↩".into(),
+                                runs: vec![(0..3, arrow)],
+                            }),
                         }
-                        _ => pieces.push(Piece::Text {
-                            text: "↩".into(),
-                            runs: vec![(0..3, arrow)],
-                        }),
                     }
+                    _ => blocks.push(Block::Para(Inlines(vec![Piece::Text {
+                        text: "↩".into(),
+                        runs: vec![(0..3, arrow)],
+                    }]))),
                 }
-                _ => blocks.push(Block::Para(Inlines(vec![Piece::Text {
-                    text: "↩".into(),
-                    runs: vec![(0..3, arrow)],
-                }]))),
+                footnotes.push(Footnote { label, blocks });
             }
-            footnotes.push(Footnote { label, blocks });
         }
-    }
-    let (_, blocks) = b.stack.pop().unwrap();
-    Doc {
-        blocks,
-        links: b.links,
-        footnotes,
+        let (_, blocks) = b.stack.pop().unwrap();
+        Doc {
+            blocks,
+            links: std::mem::take(&mut b.links),
+            footnotes,
+            lines,
+        }
     }
 }
 
@@ -749,6 +787,15 @@ mod tests {
         ] {
             assert!(!parse(doc).blocks.is_empty());
         }
+    }
+
+    #[test]
+    fn notes_the_lines_blocks_start_on() {
+        let doc = parse(
+            "# Title\n\nA paragraph\nover two lines.\n\n- one\n- two\n\n[^n]: A note.\n\n```\ncode\n```\n---\nLast[^n]",
+        );
+        assert_eq!(doc.blocks.len(), doc.lines.len());
+        assert_eq!(doc.lines, [0, 2, 5, 10, 13, 14]);
     }
 
     #[test]

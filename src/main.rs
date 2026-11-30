@@ -15,6 +15,7 @@ mod print;
 mod search;
 mod session;
 mod single_instance;
+mod sync;
 mod theme;
 #[cfg(windows)]
 mod win32;

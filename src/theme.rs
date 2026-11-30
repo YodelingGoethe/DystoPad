@@ -385,6 +385,72 @@ pub fn switch(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     response
 }
 
+/// A neon slider in the switch's style: the label, the track (lit up to the knob) and the value as text. Dragging or
+/// clicking the track sets the value, snapped to `step`.
+pub fn slider(
+    ui: &mut Ui,
+    value: &mut f32,
+    range: std::ops::RangeInclusive<f32>,
+    step: f32,
+    label: &str,
+    shown: &str,
+) -> Response {
+    let font = FontId::proportional(13.0);
+    let text = ui
+        .painter()
+        .layout_no_wrap(label.into(), font.clone(), TEXT);
+    let number = ui.painter().layout_no_wrap(shown.into(), font, MUTED);
+    let track_w = 120.0;
+    let height = 16.0_f32.max(text.size().y);
+    let width = ui.available_width();
+    let (rect, mut response) = ui.allocate_exact_size(vec2(width, height), Sense::click_and_drag());
+    let track = Rect::from_min_max(
+        pos2(rect.right() - 44.0 - track_w, rect.center().y - 2.0),
+        pos2(rect.right() - 44.0, rect.center().y + 2.0),
+    );
+    let (lo, hi) = (*range.start(), *range.end());
+    if let Some(p) = response.interact_pointer_pos()
+        && (response.dragged() || response.clicked())
+    {
+        let t = ((p.x - track.left()) / track.width()).clamp(0.0, 1.0);
+        let v = ((lo + t * (hi - lo)) / step).round() * step;
+        if v != *value {
+            *value = v.clamp(lo, hi);
+            response.mark_changed();
+        }
+    }
+    let t = ((*value - lo) / (hi - lo)).clamp(0.0, 1.0);
+    let knob = pos2(
+        egui::lerp(track.left()..=track.right(), t),
+        track.center().y,
+    );
+    let painter = ui.painter();
+    painter.galley(
+        pos2(rect.left(), rect.center().y - text.size().y / 2.0),
+        text,
+        TEXT,
+    );
+    painter.rect_filled(track, 2.0, fade(MUTED, 0.35));
+    let lit = Rect::from_min_max(track.min, pos2(knob.x, track.max.y));
+    painter.add(glow(LINE, 6, 0.5).as_shape(lit, CornerRadius::same(2)));
+    painter.rect_filled(lit, 2.0, LINE);
+    let hot = response.hovered() || response.dragged();
+    painter.circle_filled(knob, if hot { 6.5 } else { 5.5 }, rgb(0xeafff2));
+    painter.circle_stroke(knob, 6.5, Stroke::new(1.0, fade(LINE, 0.8)));
+    painter.galley(
+        pos2(
+            rect.right() - number.size().x,
+            rect.center().y - number.size().y / 2.0,
+        ),
+        number,
+        MUTED,
+    );
+    if hot {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    response
+}
+
 /// `.pill-toggle`: one choice of several. Returns the clicked option.
 pub fn pills(ui: &mut Ui, options: &[&str], selected: usize) -> Option<usize> {
     let font = FontId::proportional(13.0);
