@@ -1914,9 +1914,12 @@ impl Window {
         }
         let mut changed = false;
         if let Some(edit) = editor::keys(ui, id, &self.tabs[i].text, self.tabs[i].md, t.link_text) {
-            self.tabs[i].set_text(edit.text);
+            // Ctrl+arrows in a table only move the cursor.
+            changed = edit.text != self.tabs[i].text;
+            if changed {
+                self.tabs[i].set_text(edit.text);
+            }
             editor::set_selection(&ctx, id, edit.sel);
-            changed = true;
             self.scroll_to_cursor = true;
         }
         let pane = ui.available_size();

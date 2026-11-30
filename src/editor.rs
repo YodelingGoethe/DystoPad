@@ -432,7 +432,28 @@ pub fn code_shortcut() -> &'static str {
     }
 }
 
-/// Tab, Shift+Tab, Enter in lists and Ctrl+B/I/K, before the text field handles keys.
+/// Ctrl+arrow in a table: takes the key and gives the cell it goes to.
+fn table_key(i: &mut InputState, text: &str, cursor: usize) -> Option<usize> {
+    let dirs = [
+        (Key::ArrowLeft, format::Dir::Left),
+        (Key::ArrowRight, format::Dir::Right),
+        (Key::ArrowUp, format::Dir::Up),
+        (Key::ArrowDown, format::Dir::Down),
+    ];
+    for (key, dir) in dirs {
+        let pressed = i.events.iter().any(|e| {
+            matches!(e, Event::Key { key: k, pressed: true, modifiers: m, .. } if *k == key && m.command && !m.shift && !m.alt)
+        });
+        if pressed {
+            let to = format::table_move(text, cursor, dir)?;
+            take(i, key, Modifiers::COMMAND);
+            return Some(to);
+        }
+    }
+    None
+}
+
+/// Tab, Shift+Tab, Enter in lists, Ctrl+B/I/K/´ and Ctrl+arrows in tables, before the text field handles keys.
 /// Returns the edit to apply, with the selection after it.
 pub fn keys(ui: &Ui, id: Id, text: &str, md: bool, link_text: &str) -> Option<format::Edit> {
     if !ui.memory(|m| m.has_focus(id)) {
@@ -454,6 +475,11 @@ pub fn keys(ui: &Ui, id: Id, text: &str, md: bool, link_text: &str) -> Option<fo
             Some(format::toggle_wrap(text, sel, "*"))
         } else if take(i, Key::K, ctrl) {
             Some(format::insert_link(text, sel, link_text))
+        } else if let Some(to) = table_key(i, text, sel.end) {
+            Some(format::Edit {
+                text: text.to_owned(),
+                sel: to..to,
+            })
         } else if take(i, Key::Backtick, ctrl) || equals_is_dead() && take(i, Key::Equals, ctrl) {
             Some(format::toggle_code(text, sel))
         } else if sel.is_empty() && i.key_pressed(Key::Enter) {

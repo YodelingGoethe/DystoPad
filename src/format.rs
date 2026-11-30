@@ -558,6 +558,118 @@ pub fn renumber(edit: Edit) -> Edit {
     apply(text, &edits, bytes(text, &edit.sel))
 }
 
+// ── Tables ────────────────────────────────────────────────────────────
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Dir {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+/// The byte ranges of a table row's cells, between its pipes. Escaped pipes and pipes in code don't count.
+fn cells(line: &str) -> Vec<Range<usize>> {
+    let mut pipes = Vec::new();
+    let (mut code, mut escaped) = (false, false);
+    for (i, c) in line.char_indices() {
+        match c {
+            '\\' if !escaped => {
+                escaped = true;
+                continue;
+            }
+            '`' if !escaped => code = !code,
+            '|' if !escaped && !code => pipes.push(i),
+            _ => {}
+        }
+        escaped = false;
+    }
+    let lead = line.len() - line.trim_start().len();
+    let mut bounds: Vec<isize> = Vec::new();
+    if pipes.first() != Some(&lead) {
+        bounds.push(lead as isize - 1);
+    }
+    bounds.extend(pipes.iter().map(|&p| p as isize));
+    let trail = line.trim_end().len();
+    if pipes.last().is_none_or(|&p| p + 1 != trail) {
+        bounds.push(trail as isize);
+    }
+    bounds
+        .windows(2)
+        .map(|w| (w[0] + 1) as usize..w[1] as usize)
+        .collect()
+}
+
+fn is_delimiter_row(line: &str) -> bool {
+    let cells = cells(line);
+    !cells.is_empty()
+        && cells.iter().all(|c| {
+            let c = line[c.clone()].trim();
+            let dashes = c.trim_start_matches(':').trim_end_matches(':');
+            !dashes.is_empty() && dashes.bytes().all(|b| b == b'-')
+        })
+}
+
+/// Ctrl+arrow in a table: the cursor goes to the start of the next cell that way, in the row or across rows. `None`
+/// outside a table, and where there is no cell that way.
+pub fn table_move(text: &str, cursor: usize, dir: Dir) -> Option<usize> {
+    let b = byte_of(text, cursor);
+    // The table's rows: the lines around the cursor with a pipe in them, the second one its delimiter row.
+    let row_at = |s: usize| {
+        let e = line_end(text, s);
+        text[s..e].contains('|').then_some(s..e)
+    };
+    let here = row_at(line_start(text, b))?;
+    let mut rows = vec![here.clone()];
+    while rows[0].start > 0 {
+        match row_at(line_start(text, rows[0].start - 1)) {
+            Some(r) => rows.insert(0, r),
+            None => break,
+        }
+    }
+    while rows.last().unwrap().end < text.len() {
+        match row_at(rows.last().unwrap().end + 1) {
+            Some(r) => rows.push(r),
+            None => break,
+        }
+    }
+    let delimiter = rows
+        .iter()
+        .position(|r| is_delimiter_row(&text[r.clone()]))?;
+    if delimiter != 1 {
+        return None;
+    }
+    rows.remove(1);
+    let row = rows.iter().position(|r| r.start == here.start)?;
+    let cells_of = |r: usize| cells(&text[rows[r].clone()]);
+    let here_cells = cells_of(row);
+    let col = here_cells
+        .iter()
+        .position(|c| b - here.start <= c.end)
+        .unwrap_or(here_cells.len().saturating_sub(1));
+    let (r, c) = match dir {
+        Dir::Right if col + 1 < here_cells.len() => (row, col + 1),
+        Dir::Right if row + 1 < rows.len() => (row + 1, 0),
+        Dir::Left if col > 0 => (row, col - 1),
+        Dir::Left if row > 0 => (row - 1, cells_of(row - 1).len().checked_sub(1)?),
+        Dir::Up if row > 0 => (row - 1, col),
+        Dir::Down if row + 1 < rows.len() => (row + 1, col),
+        _ => return None,
+    };
+    let cells = cells_of(r);
+    let cell = cells.get(c).or(cells.last())?;
+    let line = &text[rows[r].clone()];
+    let content = &line[cell.clone()];
+    let pad = content.len() - content.trim_start().len();
+    // An empty cell: after its first space.
+    let at = if content.trim().is_empty() {
+        pad.min(1)
+    } else {
+        pad
+    };
+    Some(char_of(text, rows[r].start + cell.start + at))
+}
+
 /// Tab. In a Markdown list it nests the selected items; otherwise it types a tab, or indents every selected line.
 pub fn indent(text: &str, sel: Range<usize>, markdown: bool) -> Edit {
     let r = bytes(text, &sel);
@@ -664,6 +776,31 @@ mod tests {
         assert_eq!(show(back), "x\n[fn a() {\n}]\ny");
         // A selection that ends at the start of the next line doesn't take it.
         assert_eq!(show(toggle_code("a\nb\nc", 0..4)), "```\n[a\nb]\n```\nc");
+    }
+
+    #[test]
+    fn moves_between_table_cells() {
+        let t = "Text\n\n| Name | Age |\n|:-----|----:|\n| Ann  | 31  |\n| Bob  |     |\n\nAfter | pipe";
+        let at = |s: &str| t.find(s).unwrap();
+        let go = |from: usize, dir| table_move(t, from, dir);
+        // Along the row, and from the end of a row to the start of the next; the delimiter row is skipped.
+        assert_eq!(go(at("Name"), Dir::Right), Some(at("Age")));
+        assert_eq!(go(at("Age") + 2, Dir::Right), Some(at("Ann")));
+        assert_eq!(go(at("Ann"), Dir::Left), Some(at("Age")));
+        assert_eq!(go(at("Ann") + 1, Dir::Up), Some(at("Name")));
+        assert_eq!(go(at("31"), Dir::Down), Some(at("31") + 15));
+        assert_eq!(go(at("Name"), Dir::Up), None);
+        assert_eq!(go(at("Bob"), Dir::Down), None);
+        // Outside a table, and in lines with a pipe that aren't one.
+        assert_eq!(go(0, Dir::Right), None);
+        assert_eq!(go(at("pipe"), Dir::Left), None);
+        // Rows without the outer pipes, and a pipe in code.
+        let t = "a | `x|y`\n--|--\n1 | 2";
+        assert_eq!(table_move(t, 0, Dir::Right), Some(t.find('`').unwrap()));
+        assert_eq!(
+            table_move(t, t.find('`').unwrap(), Dir::Down),
+            Some(t.len() - 1)
+        );
     }
 
     #[test]
