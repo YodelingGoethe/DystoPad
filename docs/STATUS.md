@@ -5,6 +5,7 @@ Last updated: 2026-11-30
 ## Where things stand
 
 - **App:** DystoPad 1.4.0, tagged `v1.4.0` on 2026-11-30. 1.2.0, 1.2.1 and 1.3.0 were never tagged, so their changelog entries go out with 1.4.0. 1.4.0 adds linked scrolling in split view, a scrolling speed setting, Ctrl+´ (Ctrl+\` on US keyboards) and a format bar button for code, Ctrl+arrows between table cells, and fixes the numbers of numbered lists in the text and the footnote's ↩. The typing sound from the TODO list was put off (it needs `pkg-config libasound2-dev` on the Linux machine first); `docs/TODO.md` has what's left.
+- **Linux `.deb`** (on `main`, for 1.4.1; not tagged yet): a fourth download, built by cargo-deb from `[package.metadata.deb]` in `Cargo.toml` in the release workflow's Linux job. It installs `/usr/bin/dystopad`, the menu entry (`packaging/linux/dystopad.desktop`, which also puts it in "Open with" for `text/plain` and `text/markdown`) and the icon in four sizes. Built locally on 2026-11-30 (`target/release/DystoPad_1.4.0_amd64.deb`, 14 MB, with 1.4.0's code) and its contents and control fields checked with `dpkg-deb`; not installed yet (that needs the owner's password). Built on Ubuntu 22.04 in CI, it needs glibc 2.35 (Debian 12+, Ubuntu 22.04+); the local build needs 2.39.
 - **Where it's developed:** since 2026-11-30 on Debian Linux (KDE Plasma, Wayland), not the Windows 11 machine the older notes below describe. There is no Windows toolchain, NSIS or `gh` there, and no way to take screenshots or simulate input from a Claude session; the Windows downloads come from the release workflow.
 - Verified on 2026-11-30 for 1.4.0 (Linux), with tests that drive the real code headlessly (`cargo test`, 52 tests):
   - Footnotes: clicking the reference scrolls the preview down to the note, and the note's ↩ scrolls back up to the reference (`footnote_links_jump_both_ways`). Before the fix, the way back did nothing: the reference registered its anchor only while it was on screen. The way to the note already worked in that test, so if it still fails somewhere, it needs a document that shows it.
@@ -78,6 +79,7 @@ Last updated: 2026-11-30
 
 ## Next steps (suggested, not yet agreed with the owner)
 
+0. Install the local `.deb` (`sudo apt install ./target/release/DystoPad_1.4.0_amd64.deb`), check the menu entry, the icon and "Open with", then `sudo apt remove dystopad`. When the owner says so, release 1.4.1 for the `.deb`: set the version, date the changelog entry, tag `v1.4.1`.
 0. Check that the 1.4.0 release workflow passed and the release has its three downloads (re-run a failed Linux job with `gh run rerun <id> --failed` if apt's mirror was down).
 1. Try 1.4.0's features by hand (see "Not tried" above), above all Ctrl+´ on the German keyboard and linked scrolling on real notes.
 2. The typing sound: `docs/TODO.md`.

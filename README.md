@@ -13,13 +13,14 @@ A small notepad for the desktop, in the neon-on-black look of the Dysto apps, wi
 
 ## Install
 
-Each [release](https://github.com/YodelingGoethe/DystoPad/releases/latest) has three downloads:
+Each [release](https://github.com/YodelingGoethe/DystoPad/releases/latest) has four downloads:
 
 | File | For |
 | --- | --- |
 | `DystoPad_<version>_x64-setup.exe` | Windows, installed. Adds DystoPad to "Open with" for `.txt` and `.md` files, without changing your default apps. |
 | `DystoPad_<version>_x64-portable.exe` | Windows, portable. No install: put it anywhere and run it. |
-| `DystoPad_<version>_amd64.AppImage` | Linux. Make it executable (`chmod +x`) and run it. |
+| `DystoPad_<version>_amd64.deb` | Linux: Debian 12+, Ubuntu 22.04+ and their relatives, installed with `sudo apt install ./DystoPad_<version>_amd64.deb`. Adds DystoPad to the app menu and to "Open with" for text and Markdown files; `sudo apt remove dystopad` takes it out again. |
+| `DystoPad_<version>_amd64.AppImage` | Linux, any distribution. Make it executable (`chmod +x`) and run it. |
 
 The app isn't signed, so Windows warns on the first start: "More info", then "Run anyway".
 
@@ -68,9 +69,9 @@ cargo test             # file decoding, Markdown parsing and editing, highlighti
 cargo build --release  # target/release/dystopad(.exe)
 ```
 
-The Windows installer is built with [NSIS](https://nsis.sourceforge.io): `makensis /DVERSION=1.0.0 packaging\windows\installer.nsi`. The AppImage: `packaging/linux/appimage.sh 1.0.0`.
+The Windows installer is built with [NSIS](https://nsis.sourceforge.io): `makensis /DVERSION=1.0.0 packaging\windows\installer.nsi`. The `.deb`, after the release build: `cargo install cargo-deb`, then `cargo deb --no-build` (into `target/debian`). The AppImage: `packaging/linux/appimage.sh 1.0.0`.
 
-**Releases:** push a tag like `v1.0.0` (`git tag v1.0.0 && git push origin main v1.0.0`). GitHub Actions builds the three downloads above and publishes them on the Releases page. Versions are `major.minor.hotfix`.
+**Releases:** push a tag like `v1.0.0` (`git tag v1.0.0 && git push origin main v1.0.0`). GitHub Actions builds the four downloads above and publishes them on the Releases page. Versions are `major.minor.hotfix`.
 
 [CHANGELOG.md](docs/CHANGELOG.md) lists what changed in each version, [STATUS.md](docs/STATUS.md) has the progress and next steps, and [CLAUDE.md](CLAUDE.md) the architecture notes. The look follows [Stylingguidelines.md](docs/Stylingguidelines.md), shared by all Dysto apps.
 

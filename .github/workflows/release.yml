@@ -1,5 +1,5 @@
-# Builds DystoPad for Windows and Linux and publishes a GitHub release with three downloads:
-# the Windows installer, the portable Windows .exe and the Linux AppImage.
+# Builds DystoPad for Windows and Linux and publishes a GitHub release with four downloads:
+# the Windows installer, the portable Windows .exe, the Linux .deb and the Linux AppImage.
 # Trigger it by pushing a tag like v1.0.0; the tag is the version.
 #
 # The release stays a hidden draft until every build has succeeded, then it is published
@@ -27,7 +27,7 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "DystoPad $GITHUB_REF_NAME" --notes \
             "**Windows:** \`DystoPad_…_x64-setup.exe\` installs the app and adds it to \"Open with\" for \`.txt\` and \`.md\` files. \`DystoPad_…_x64-portable.exe\` is the same app without installing: put it anywhere and run it. Windows warns on the first start because the app isn't signed: More info, then Run anyway.
 
-          **Linux:** download the \`.AppImage\`, make it executable (\`chmod +x\`) and run it."
+          **Linux:** on Debian, Ubuntu and their relatives, install the \`.deb\` (\`sudo apt install ./DystoPad_…_amd64.deb\`): it adds DystoPad to the app menu and to \"Open with\" for text and Markdown files. Elsewhere, download the \`.AppImage\`, make it executable (\`chmod +x\`) and run it."
 
   windows:
     needs: create-release
@@ -51,7 +51,7 @@ jobs:
 
   linux:
     needs: create-release
-    # The oldest supported runner, so the AppImage runs on older distributions too.
+    # The oldest supported runner, so the .deb and the AppImage run on older distributions too.
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v5
@@ -65,6 +65,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked
       - run: cargo build --release --locked
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deb
+      - name: .deb
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          cargo deb --no-build --output "target/release/DystoPad_${version}_amd64.deb"
+          gh release upload "$GITHUB_REF_NAME" "target/release/DystoPad_${version}_amd64.deb"
       - name: AppImage
         run: |
           version="${GITHUB_REF_NAME#v}"

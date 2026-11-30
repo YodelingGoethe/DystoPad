@@ -35,3 +35,22 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# The Linux .deb (cargo-deb): `cargo deb`, after `cargo build --release`.
+[package.metadata.deb]
+name = "dystopad"
+maintainer = "YodelingGoethe"
+copyright = "YodelingGoethe, GPL-3.0-or-later"
+section = "editors"
+extended-description = "A small notepad for the desktop, in a neon-on-black look, with a Markdown mode: highlighting, a live preview in GitHub's style, Mermaid diagrams, printing and PDF export."
+# winit and wgpu load the keyboard, window system and graphics libraries at runtime, so $auto doesn't see them.
+depends = "$auto, libxkbcommon0, libvulkan1 | libegl1"
+assets = [
+    ["target/release/dystopad", "usr/bin/", "755"],
+    ["packaging/linux/dystopad.desktop", "usr/share/applications/", "644"],
+    ["assets/icon/icon.svg", "usr/share/icons/hicolor/scalable/apps/dystopad.svg", "644"],
+    ["assets/icon/icon.png", "usr/share/icons/hicolor/512x512/apps/dystopad.png", "644"],
+    ["assets/icon/128x128.png", "usr/share/icons/hicolor/128x128/apps/dystopad.png", "644"],
+    ["assets/icon/32x32.png", "usr/share/icons/hicolor/32x32/apps/dystopad.png", "644"],
+    ["LICENSE", "usr/share/doc/dystopad/", "644"],
+]
