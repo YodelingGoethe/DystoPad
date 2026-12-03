@@ -24,7 +24,7 @@ use crate::preview::Preview;
 use crate::search::{self, Query};
 use crate::session::{self, SavedTab, Session, Settings, View};
 use crate::theme::{self, ButtonKind, LINE, MUTED, TEXT, fade, family, tint};
-use crate::{editor, files, highlight, icons, print, single_instance};
+use crate::{editor, files, highlight, icons, licenses, print, single_instance};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The width of the window buttons, as in Windows.
@@ -2405,6 +2405,7 @@ impl Window {
                 let mut sync = self.settings.scroll_sync;
                 let mut speed = self.settings.scroll_speed;
                 let mut changelog = false;
+                let mut licenses = false;
                 let mut done = false;
                 let response = modal("settings").show(ctx, |ui| {
                     ui.set_width(340.0);
@@ -2431,18 +2432,21 @@ impl Window {
                     theme::slider(ui, &mut speed, 0.5..=3.0, 0.25, t.scroll_speed, &shown);
                     ui.vertical_centered(|ui| {
                         ui.horizontal(|ui| {
-                            let version =
-                                RichText::new(format!("{} · ", fill(t.version, &[&VERSION])))
+                            let version = fill(t.version, &[&VERSION]);
+                            let muted = |text: &str| RichText::new(text).size(13.0).color(MUTED);
+                            let link = |ui: &mut Ui, text: &str| {
+                                let text = RichText::new(text)
                                     .size(13.0)
-                                    .color(MUTED);
-                            let link = RichText::new(t.changelog)
-                                .size(13.0)
-                                .color(tint(LINE, 0.5))
-                                .underline();
+                                    .color(tint(LINE, 0.5))
+                                    .underline();
+                                ui.add(egui::Label::new(text).sense(Sense::click()))
+                                    .on_hover_cursor(CursorIcon::PointingHand)
+                                    .clicked()
+                            };
                             let width = ui
                                 .painter()
                                 .layout_no_wrap(
-                                    format!("{} · {}", fill(t.version, &[&VERSION]), t.changelog),
+                                    format!("{version} · {} · {}", t.changelog, t.licenses),
                                     FontId::proportional(13.0),
                                     MUTED,
                                 )
@@ -2450,14 +2454,10 @@ impl Window {
                                 .x;
                             ui.add_space(((ui.available_width() - width) / 2.0).max(0.0));
                             ui.spacing_mut().item_spacing.x = 0.0;
-                            ui.label(version);
-                            if ui
-                                .add(egui::Label::new(link).sense(Sense::click()))
-                                .on_hover_cursor(CursorIcon::PointingHand)
-                                .clicked()
-                            {
-                                changelog = true;
-                            }
+                            ui.label(muted(&format!("{version} · ")));
+                            changelog = link(ui, t.changelog);
+                            ui.label(muted(" · "));
+                            licenses = link(ui, t.licenses);
                         });
                     });
                     done = theme::button_row(ui, &[(t.done, ButtonKind::Primary)]).is_some();
@@ -2482,6 +2482,9 @@ impl Window {
                         s.scroll_speed,
                     ) = new;
                     self.save_settings();
+                }
+                if licenses && let Err(e) = licenses::open() {
+                    self.toast(fill(t.licenses_failed, &[&e]));
                 }
                 if changelog {
                     Some(Dialog::Changelog(Box::default()))
@@ -2975,8 +2978,17 @@ mod tests {
         for _ in 0..3 {
             frame(&mut w, vec![]);
         }
-        let dialog = ctx.memory(|m| m.area_rect(Id::unique("settings"))).unwrap();
-        assert!(screen.contains_rect(dialog), "{dialog:?}");
+        // In every language, the line with the version and the links leaves the dialog at its width.
+        for lang in Lang::ALL {
+            w.settings.lang = lang;
+            for _ in 0..3 {
+                frame(&mut w, vec![]);
+            }
+            let dialog = ctx.memory(|m| m.area_rect(Id::unique("settings"))).unwrap();
+            assert!(screen.contains_rect(dialog), "{dialog:?}");
+            // 340 wide plus its margins (395 in English and German).
+            assert!(dialog.width() < 400.0, "{lang:?}: {dialog:?}");
+        }
         let _ = std::fs::remove_dir_all(dir);
     }
 

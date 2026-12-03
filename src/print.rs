@@ -12,7 +12,7 @@ use pulldown_cmark::{BlockQuoteKind, CodeBlockKind, Event, Parser, Tag, TagEnd};
 use crate::editor::Colors;
 use crate::{format, highlight, icons, markdown, mermaid};
 
-const CSS: &str = include_str!("../assets/print/github-markdown-light.css");
+pub const CSS: &str = include_str!("../assets/print/github-markdown-light.css");
 const PAGE_CSS: &str = "
 body { margin: 0; background: #fff; }
 .markdown-body { box-sizing: border-box; max-width: 980px; margin: 0 auto; padding: 32px 45px; }
@@ -21,7 +21,7 @@ body { margin: 0; background: #fff; }
 .plain { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 10.5pt Consolas, 'DejaVu Sans Mono', monospace; color: #000; }
 @media print { .markdown-body { padding: 0; } }";
 
-fn escape(s: &str) -> String {
+pub fn escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")

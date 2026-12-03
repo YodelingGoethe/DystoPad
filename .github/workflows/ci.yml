@@ -28,3 +28,20 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked
+
+  licenses:
+    # Settings → Licenses shows assets/licenses/crates.html, so it must match Cargo.lock.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+      - name: Crate licenses are up to date
+        run: |
+          cargo about generate --locked about.hbs -o target/crates.html
+          diff -u assets/licenses/crates.html target/crates.html || {
+            echo "::error::The crates changed. Run: cargo about generate about.hbs -o assets/licenses/crates.html"
+            exit 1
+          }

@@ -5,6 +5,8 @@ edition = "2024"
 license = "GPL-3.0-or-later"
 description = "A small neon notepad with a Markdown mode"
 repository = "https://github.com/YodelingGoethe/DystoPad"
+# An app, not a library: never published to crates.io (and so left out of its own license listing).
+publish = false
 
 [dependencies]
 eframe = "0.37"

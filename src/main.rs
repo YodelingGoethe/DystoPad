@@ -8,6 +8,7 @@ mod format;
 mod highlight;
 mod i18n;
 mod icons;
+mod licenses;
 mod markdown;
 mod mermaid;
 mod preview;

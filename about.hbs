@@ -1,0 +1,7 @@
+{{#each licenses}}
+<h3>{{name}}</h3>
+<p>{{#each used_by}}{{crate.name}} {{crate.version}}{{#unless @last}}, {{/unless}}{{/each}}</p>
+<details><summary>License text</summary>
+<pre>{{text}}</pre>
+</details>
+{{/each}}
