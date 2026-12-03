@@ -40,6 +40,7 @@ jobs:
           tool: cargo-about@0.9.3
       - name: Crate licenses are up to date
         run: |
+          mkdir -p target
           cargo about generate --locked about.hbs -o target/crates.html
           diff -u assets/licenses/crates.html target/crates.html || {
             echo "::error::The crates changed. Run: cargo about generate about.hbs -o assets/licenses/crates.html"
