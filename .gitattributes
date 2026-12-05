@@ -1,0 +1,4 @@
+# Keep generated and bundled third-party files out of GitHub's language stats.
+assets/licenses/crates.html linguist-generated
+assets/print/*.css linguist-vendored
+about.hbs linguist-vendored
