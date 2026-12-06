@@ -15,6 +15,15 @@ pub enum View {
     Preview,
 }
 
+/// The app's look: Dysto (red on black, the default) or the original neon one.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Look {
+    #[default]
+    Dysto,
+    Neon,
+}
+
 /// One tab, in the same format as Dystonotepad's `session.json`, so its tabs can be taken over.
 #[derive(Serialize, Deserialize, Default, Debug, PartialEq)]
 #[serde(default)]
@@ -56,6 +65,9 @@ pub struct Settings {
     pub scroll_sync: bool,
     /// Scrolling with the mouse wheel or touchpad goes this many times as far.
     pub scroll_speed: f32,
+    pub look: Look,
+    /// The preview in the Dysto look too, instead of GitHub's; only while `look` is Dysto.
+    pub dysto_preview: bool,
 }
 
 impl Default for Settings {
@@ -69,6 +81,8 @@ impl Default for Settings {
             wide_split: true,
             scroll_sync: true,
             scroll_speed: 1.0,
+            look: Look::Dysto,
+            dysto_preview: false,
         }
     }
 }

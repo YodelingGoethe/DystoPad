@@ -10,6 +10,8 @@ The reference implementation is the Dystopoly client (`github.com/YodelingGoethe
 
 If this file and Dystopoly disagree, Dystopoly wins. Fix this file when that happens.
 
+DystoPad has two looks. **Dysto**, the default, is described in "The Dysto look" at the end of this file. **Neon** is the look the rest of this file describes; Settings → Look brings it back. Every rule below the next heading is for the neon look, except where "The Dysto look" says it applies to both.
+
 ## The look in one paragraph
 
 It looks like neon signs in a dark room. The background is almost black (`#030308`), with a faint blue-violet glow in the middle. Everything that matters is drawn as a thin glowing tube in one saturated color: borders, text, icons, buttons. There are no filled buttons, no white or grey surfaces, and no drop shadows that aren't glows. Body text is calm, pale blue-white and has no glow. The glow is saved for things you can interact with and for the moments that matter.
@@ -552,3 +554,29 @@ Before you call the styling done:
 - [ ] No white or grey surfaces, no filled buttons, no non-glow shadows.
 - [ ] Screenshots at 1093×560 and 1280×650 (device pixel ratio 1.5) show every button inside the window.
 - [ ] Important events are animated in sequence, and anything that affects the user waits for a confirmation.
+
+## The Dysto look
+
+DystoPad's default look: soft red on black, with thin dark-red lines and corners cut at 45°. It's meant to be read for hours, so it stays low in contrast: no glow, no bright white, no saturated fills. The rules in this section are for the Dysto look only, except the last list, which is for both looks.
+
+**Colors** come from `theme::dysto` in `src/theme.rs`; don't write new hex values:
+- `BG` for the bars and the window, `EDITOR_BG` (a shade lighter) for the editor, `POPUP` for dialogs and menus, `FIELD` for inputs and the inside of switches and checkboxes.
+- `LINE` for frames, dividers, the window outline and input borders; `EDGE` for button borders. Both are dark reds, 1 px wide.
+- `RED` is the accent: icons, the text cursor, focus, hovered borders, links, and the outline and text of danger buttons. `MAIN` fills a dialog's main button and a ticked checkbox. `ON` outlines what's selected (a tab, a view pill, a switch that's on, a dialog), `SEL` and `PRESSED` fill it.
+- `TEXT` for text, `BRIGHT` for text that stands out (the selected tab, bold, a main button's label), `MUTED` for labels and hints, `GUTTER` for line numbers.
+- Markdown in the editor uses `H1`, `H2`, `H3`, `MARK` and `LINK`, all shades of red.
+
+**Shapes:** frames, buttons, inputs, tabs and pills have their top-left and bottom-right corners cut at 45° (`theme::paint_cut`). The cut is `CUT` (6 px) for buttons, inputs, tabs and pills, `CUT_SMALL` (3 px) for checkboxes, switches and tiny buttons, and `CUT_FRAME` (12 px) for frames and dialogs. No rounded corners and no shadows.
+
+**Fonts:**
+- **Chakra Petch** SemiBold for display text: buttons, tabs, headings. The app's name in Settings is "DYSTOPAD" in Chakra Petch Bold, in `RED`.
+- **Barlow** (Regular, Medium for emphasis) for the rest of the interface.
+
+**The preview** stays in GitHub's dark style by default. With **Dysto Preview** on in Settings it's drawn in the Dysto look (`PREVIEW_*` and `MERMAID_*`); the switch does nothing in the neon look.
+
+**The app icon** is `assets/icon/icon.svg`: a red ".Md" on a black square with cut corners and a thin red frame. The 16, 24 and 32 px sizes (in `icon.ico` and `32x32.png`) are redrawn on the pixel grid instead of scaled down, so they stay sharp. Check it at 256, 32 and 16 px after a change.
+
+**For both looks:**
+- Syntax colors and colors with a meaning (GitHub's alerts) stay as they are.
+- The text you edit and code use the system monospace font (Consolas).
+- Stroke-only line icons, exactly one primary button per dialog, and the window sizes under Layout.

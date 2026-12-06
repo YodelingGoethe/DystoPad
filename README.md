@@ -1,6 +1,6 @@
 # DystoPad
 
-A small notepad for the desktop, in the neon-on-black look of the Dysto apps, with a Markdown mode on top. Written in Rust with [egui](https://github.com/emilk/egui); it runs on Windows and Linux.
+A small notepad for the desktop, in the red-on-black look of the Dysto apps, with a Markdown mode on top. Written in Rust with [egui](https://github.com/emilk/egui); it runs on Windows and Linux.
 
 ![DystoPad in Markdown mode: the editor on the left, the preview on the right](docs/screenshot.png)
 
@@ -10,7 +10,7 @@ A small notepad for the desktop, in the neon-on-black look of the Dysto apps, wi
 - **Markdown mode:** the **Markdown** switch in the bottom right turns a tab into a Markdown editor with highlighting, next to a live preview in GitHub's dark style that fills the window. The switch at the top shows the editor, both, or only the preview; drag the line between them to resize. Side by side, the editor and the preview scroll together (Settings can turn that off). A format bar adds headings, lists, bold, italic, strikethrough, code, links and tables.
 - **Code files** open with syntax highlighting and line numbers, for reading code without starting an IDE: Rust, C and C++, C#, Java, JavaScript and TypeScript, HTML, CSS, JSON, XML, YAML, TOML, INI, PowerShell, Swift, Dockerfiles, CMake, Python, Go, shell scripts and about 200 more, by the file's name. The status bar shows the language; click it to pick another, or plain text. Code isn't wrapped unless you turn that on.
 - **Markdown files** (`.md`) open as their preview. Saving suggests `.md` while Markdown mode is on and `.txt` otherwise.
-- **English and German,** switchable under the gear icon, where you can also make the mouse wheel scroll faster or slower.
+- **English and German,** switchable under the gear icon, where you can also make the mouse wheel scroll faster or slower, or switch to the neon look of earlier versions.
 
 ## Install
 
@@ -74,10 +74,10 @@ The Windows installer is built with [NSIS](https://nsis.sourceforge.io): `makens
 
 **Releases:** push a tag like `v1.0.0` (`git tag v1.0.0 && git push origin main v1.0.0`). GitHub Actions builds the four downloads above and publishes them on the Releases page. Versions are `major.minor.hotfix`.
 
-[CHANGELOG.md](docs/CHANGELOG.md) lists what changed in each version, [STATUS.md](docs/STATUS.md) has the progress and next steps, and [CLAUDE.md](CLAUDE.md) the architecture notes. The look follows [Stylingguidelines.md](docs/Stylingguidelines.md), shared by all Dysto apps.
+[CHANGELOG.md](docs/CHANGELOG.md) lists what changed in each version, [STATUS.md](docs/STATUS.md) has the progress and next steps, and [CLAUDE.md](CLAUDE.md) the architecture notes. The look follows [Stylingguidelines.md](docs/Stylingguidelines.md): the Dysto look, and the neon look shared by the other Dysto apps.
 
 ## License
 
 DystoPad is free software under the [GNU General Public License v3.0 or later](LICENSE).
 
-It includes the fonts [Quicksand](https://github.com/andrew-paglinawan/QuicksandFamily) and [Tilt Neon](https://github.com/googlefonts/Tilt-Fonts) under the SIL Open Font License (`assets/fonts`), icons from [Lucide](https://lucide.dev) (ISC License) and GitHub's [Octicons](https://github.com/primer/octicons) (MIT License), [github-markdown-css](https://github.com/sindresorhus/github-markdown-css) (MIT License) for printing, and the syntax definitions that [bat](https://github.com/sharkdp/bat) collects, through [two-face](https://github.com/CosmicHorrorDev/two-face) (each under its own license). Their license texts are in `assets/fonts` and `assets/licenses`. The app carries them all, along with the licenses of the Rust crates it's built from: Settings → Licenses opens them in the browser.
+It includes the fonts [Chakra Petch](https://github.com/google/fonts/tree/main/ofl/chakrapetch), [Barlow](https://github.com/google/fonts/tree/main/ofl/barlow), [Quicksand](https://github.com/andrew-paglinawan/QuicksandFamily) and [Tilt Neon](https://github.com/googlefonts/Tilt-Fonts) under the SIL Open Font License (`assets/fonts`), icons from [Lucide](https://lucide.dev) (ISC License) and GitHub's [Octicons](https://github.com/primer/octicons) (MIT License), [github-markdown-css](https://github.com/sindresorhus/github-markdown-css) (MIT License) for printing, and the syntax definitions that [bat](https://github.com/sharkdp/bat) collects, through [two-face](https://github.com/CosmicHorrorDev/two-face) (each under its own license). Their license texts are in `assets/fonts` and `assets/licenses`. The app carries them all, along with the licenses of the Rust crates it's built from: Settings → Licenses opens them in the browser.

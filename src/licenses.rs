@@ -13,7 +13,7 @@ const GPL: &str = include_str!("../LICENSE");
 const CRATES: &str = include_str!("../assets/licenses/crates.html");
 
 /// Fonts, icons and styles copied into DystoPad: name, where it's from, license text.
-const BUNDLED: [(&str, &str, &str); 6] = [
+const BUNDLED: [(&str, &str, &str); 8] = [
     (
         "Quicksand",
         "https://github.com/andrew-paglinawan/QuicksandFamily",
@@ -23,6 +23,16 @@ const BUNDLED: [(&str, &str, &str); 6] = [
         "Tilt Neon",
         "https://github.com/googlefonts/Tilt-Fonts",
         include_str!("../assets/fonts/OFL-TiltNeon.txt"),
+    ),
+    (
+        "Chakra Petch",
+        "https://github.com/google/fonts/tree/main/ofl/chakrapetch",
+        include_str!("../assets/fonts/OFL-ChakraPetch.txt"),
+    ),
+    (
+        "Barlow",
+        "https://github.com/google/fonts/tree/main/ofl/barlow",
+        include_str!("../assets/fonts/OFL-Barlow.txt"),
     ),
     (
         "Hack (egui's built-in monospace font)",
@@ -135,6 +145,8 @@ mod tests {
         assert!(html.contains("GNU GENERAL PUBLIC LICENSE"));
         assert!(html.contains("Copyright (c) 2026 Lucide Icons and Contributors"));
         assert!(html.contains("BITSTREAM VERA LICENSE"));
+        assert!(html.contains("The Chakra Petch Project Authors"));
+        assert!(html.contains("The Barlow Project Authors"));
         // The grammars' licenses and the crates (egui among them) are filled in.
         assert!(two_face::acknowledgement::listing().for_syntaxes().len() > 10);
         assert!(html.contains("egui 0."));

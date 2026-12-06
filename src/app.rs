@@ -13,8 +13,8 @@ use egui::{
     Align, Align2, Area, Button, CentralPanel, Color32, ComboBox, Context, CursorIcon, Event,
     FontId, Frame, Id, Key, LayerId, Layout, Margin, Modal, Modifiers, Order, Panel, PointerButton,
     Popup, PopupCloseBehavior, Pos2, Rect, RectAlign, ResizeDirection, RichText, ScrollArea, Sense,
-    Stroke, TextEdit, Ui, UiBuilder, Vec2, ViewportBuilder, ViewportCommand, ViewportId, pos2,
-    vec2,
+    Shape, Stroke, TextEdit, Ui, UiBuilder, Vec2, ViewportBuilder, ViewportCommand, ViewportId,
+    pos2, vec2,
 };
 
 use crate::editor::Colors;
@@ -22,8 +22,8 @@ use crate::format::{self, ListKind};
 use crate::i18n::{Dict, Lang, fill};
 use crate::preview::Preview;
 use crate::search::{self, Query};
-use crate::session::{self, SavedTab, Session, Settings, View};
-use crate::theme::{self, ButtonKind, LINE, MUTED, TEXT, fade, family, tint};
+use crate::session::{self, Look, SavedTab, Session, Settings, View};
+use crate::theme::{self, ButtonKind, LINE, MUTED, TEXT, dysto, fade, family, tint};
 use crate::{editor, files, highlight, icons, licenses, print, single_instance};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -482,6 +482,7 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        theme::apply(&ctx, self.settings.look, self.settings.dysto_preview);
         while let Ok(files) = self.inbox.try_recv() {
             let w = self.focused_window();
             let w = &mut self.windows[w];
@@ -1297,90 +1298,101 @@ impl Window {
         let mut replace = None;
         let mut close = false;
         let before = find.query.clone();
-        Frame::new()
-            .fill(theme::POPUP)
-            .inner_margin(Margin {
-                left: 12,
-                right: 8,
-                top: 8,
-                bottom: 8,
-            })
-            .show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                // Wraps in a narrow pane instead of overlapping.
-                ui.horizontal_wrapped(|ui| {
-                    let chevron = if find.replacing {
-                        &icons::CHEVRON
-                    } else {
-                        &icons::CHEVRON_RIGHT
-                    };
-                    if theme::icon_button(ui, chevron, t.replace_hint, true, false, false).clicked()
-                    {
-                        find.replacing = !find.replacing;
-                    }
-                    let field = theme::field(
-                        ui,
-                        TextEdit::singleline(&mut find.query.needle)
-                            .hint_text(t.find_hint)
-                            .desired_width(200.0),
-                    );
-                    if std::mem::take(&mut find.focus) {
-                        field.request_focus();
-                    }
-                    if field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                        step = Some(!ui.input(|i| i.modifiers.shift));
-                        field.request_focus();
-                    }
-                    let count = match (find.query.needle.is_empty(), matches.len(), current) {
-                        (true, ..) => String::new(),
-                        (false, 0, _) => t.no_matches.to_owned(),
-                        (false, n, Some(i)) => fill(t.matches, &[&(i + 1), &n]),
-                        (false, n, None) => fill(t.matches, &[&"–", &n]),
-                    };
-                    ui.add_sized(
-                        vec2(64.0, 20.0),
-                        egui::Label::new(RichText::new(count).size(12.0).color(MUTED)),
-                    );
-                    if theme::icon_button(ui, &icons::ARROW_UP, t.previous, true, false, false)
-                        .clicked()
-                    {
-                        step = Some(false);
-                    }
-                    if theme::icon_button(ui, &icons::ARROW_DOWN, t.next, true, false, false)
-                        .clicked()
-                    {
-                        step = Some(true);
-                    }
-                    ui.add_space(6.0);
-                    theme::switch(ui, &mut find.query.match_case, t.match_case);
-                    ui.add_space(6.0);
-                    theme::switch(ui, &mut find.query.whole_word, t.whole_word);
-                    ui.add_space(6.0);
-                    if theme::icon_button(ui, &icons::X, t.close, true, false, false).clicked() {
-                        close = true;
-                    }
-                });
-                if find.replacing {
+        cut_frame(ui, dysto::POPUP, dysto::ON, |ui| {
+            Frame::new()
+                .fill(pick(theme::POPUP, Color32::TRANSPARENT))
+                .inner_margin(Margin {
+                    left: 12,
+                    right: 8,
+                    top: 8,
+                    bottom: 8,
+                })
+                .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                    // Wraps in a narrow pane instead of overlapping.
                     ui.horizontal_wrapped(|ui| {
-                        ui.add_space(38.0);
-                        theme::field(
+                        let chevron = if find.replacing {
+                            &icons::CHEVRON
+                        } else {
+                            &icons::CHEVRON_RIGHT
+                        };
+                        if theme::icon_button(ui, chevron, t.replace_hint, true, false, false)
+                            .clicked()
+                        {
+                            find.replacing = !find.replacing;
+                        }
+                        let field = theme::field(
                             ui,
-                            TextEdit::singleline(&mut find.replace)
-                                .hint_text(t.replace_hint)
+                            TextEdit::singleline(&mut find.query.needle)
+                                .hint_text(t.find_hint)
                                 .desired_width(200.0),
                         );
-                        if ui.button(t.replace_one).clicked() {
-                            replace = Some(false);
+                        if std::mem::take(&mut find.focus) {
+                            field.request_focus();
                         }
-                        if ui.button(t.replace_all).clicked() {
-                            replace = Some(true);
+                        if field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                            step = Some(!ui.input(|i| i.modifiers.shift));
+                            field.request_focus();
+                        }
+                        let count = match (find.query.needle.is_empty(), matches.len(), current) {
+                            (true, ..) => String::new(),
+                            (false, 0, _) => t.no_matches.to_owned(),
+                            (false, n, Some(i)) => fill(t.matches, &[&(i + 1), &n]),
+                            (false, n, None) => fill(t.matches, &[&"–", &n]),
+                        };
+                        ui.add_sized(
+                            vec2(64.0, 20.0),
+                            egui::Label::new(
+                                RichText::new(count)
+                                    .size(12.0)
+                                    .color(pick(MUTED, dysto::MUTED)),
+                            ),
+                        );
+                        if theme::icon_button(ui, &icons::ARROW_UP, t.previous, true, false, false)
+                            .clicked()
+                        {
+                            step = Some(false);
+                        }
+                        if theme::icon_button(ui, &icons::ARROW_DOWN, t.next, true, false, false)
+                            .clicked()
+                        {
+                            step = Some(true);
+                        }
+                        ui.add_space(6.0);
+                        theme::switch(ui, &mut find.query.match_case, t.match_case);
+                        ui.add_space(6.0);
+                        theme::switch(ui, &mut find.query.whole_word, t.whole_word);
+                        ui.add_space(6.0);
+                        if theme::icon_button(ui, &icons::X, t.close, true, false, false).clicked()
+                        {
+                            close = true;
                         }
                     });
-                }
-            });
+                    if find.replacing {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.add_space(38.0);
+                            theme::field(
+                                ui,
+                                TextEdit::singleline(&mut find.replace)
+                                    .hint_text(t.replace_hint)
+                                    .desired_width(200.0),
+                            );
+                            if ui.button(t.replace_one).clicked() {
+                                replace = Some(false);
+                            }
+                            if ui.button(t.replace_all).clicked() {
+                                replace = Some(true);
+                            }
+                        });
+                    }
+                })
+                .response
+                .rect
+        });
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-        ui.painter().rect_filled(rect, 0.0, theme::hair());
+        ui.painter()
+            .rect_filled(rect, 0.0, pick(theme::hair(), dysto::LINE));
         // Typing jumps to the first match from the cursor on.
         let typed = find.query != before && !find.query.needle.is_empty();
         if close {
@@ -1492,6 +1504,7 @@ impl Window {
                             let active = i == self.active;
                             let hovered = response.hovered() || close.hovered();
                             let painter = ui.painter();
+                            let dysto = theme::dysto();
                             let top = CornerRadius {
                                 nw: 10,
                                 ne: 10,
@@ -1501,6 +1514,10 @@ impl Window {
                             if active {
                                 // Only the part the strip shows, so the bottom line stays closed under a hidden tab.
                                 active_rect = Some(rect.intersect(ui.clip_rect()));
+                            }
+                            if active && dysto {
+                                paint_dysto_tab(painter, rect);
+                            } else if active {
                                 painter.add(theme::glow(LINE, 10, 0.35).as_shape(rect, top));
                                 painter.rect_filled(rect, top, theme::BG);
                                 painter.rect_filled(rect, top, fade(LINE, 0.07));
@@ -1519,19 +1536,17 @@ impl Window {
                                     Stroke::new(1.0, tint(LINE, 0.6)),
                                     egui::StrokeKind::Inside,
                                 );
-                            } else if hovered {
+                            } else if hovered && !dysto {
                                 painter.rect_filled(rect, top, fade(LINE, 0.08));
                             }
-                            let color = if active {
-                                tint(LINE, 0.25)
-                            } else if hovered {
-                                TEXT
-                            } else {
-                                MUTED
+                            let color = match (active, hovered) {
+                                (true, _) => pick(tint(LINE, 0.25), dysto::BRIGHT),
+                                (false, true) => pick(TEXT, dysto::TEXT),
+                                _ => pick(MUTED, dysto::MUTED),
                             };
                             let mut job = LayoutJob::simple_singleline(
                                 tab.title(t.untitled),
-                                FontId::proportional(14.0),
+                                tab_font(),
                                 color,
                             );
                             job.wrap = TextWrapping {
@@ -1543,21 +1558,48 @@ impl Window {
                             let galley = painter.layout_job(job);
                             let pos =
                                 pos2(rect.left() + 14.0, rect.center().y - galley.size().y / 2.0);
-                            if active {
+                            if active && !dysto {
                                 theme::paint_glow_text(painter, pos, &galley, LINE, color);
                             } else {
                                 painter.galley(pos, galley, color);
                             }
-                            // Unsaved: a blue dot where the × is, which comes back on hover.
+                            // Unsaved: a dot where the × is (Dysto: a small red square), which comes back on hover.
                             if tab.dirty() && !hovered {
-                                painter.circle_filled(close_rect.center(), 6.0, fade(LINE, 0.25));
-                                painter.circle_filled(close_rect.center(), 4.0, LINE);
+                                if dysto {
+                                    painter.rect_filled(
+                                        Rect::from_center_size(close_rect.center(), vec2(7.0, 7.0)),
+                                        0.0,
+                                        dysto::DOT,
+                                    );
+                                } else {
+                                    painter.circle_filled(
+                                        close_rect.center(),
+                                        6.0,
+                                        fade(LINE, 0.25),
+                                    );
+                                    painter.circle_filled(close_rect.center(), 4.0, LINE);
+                                }
                             } else {
                                 if close.hovered() {
-                                    painter.rect_filled(close_rect, 6.0, fade(LINE, 0.18));
+                                    if dysto {
+                                        theme::paint_cut(
+                                            painter,
+                                            close_rect,
+                                            dysto::CUT_SMALL,
+                                            dysto::PRESSED,
+                                            Stroke::NONE,
+                                        );
+                                    } else {
+                                        painter.rect_filled(close_rect, 6.0, fade(LINE, 0.18));
+                                    }
                                     ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
                                 }
-                                let x = if close.hovered() { TEXT } else { MUTED };
+                                // Dysto: the × in the tab's text color.
+                                let x = match (dysto, close.hovered()) {
+                                    (true, _) => color,
+                                    (false, true) => TEXT,
+                                    (false, false) => MUTED,
+                                };
                                 icons::paint(
                                     ui,
                                     Rect::from_center_size(close_rect.center(), vec2(14.0, 14.0)),
@@ -1578,14 +1620,18 @@ impl Window {
                 });
             let (rect, response) = ui.allocate_exact_size(vec2(36.0, height), Sense::click());
             if response.hovered() {
-                ui.painter().rect_filled(rect, 8.0, fade(LINE, 0.14));
+                if theme::dysto() {
+                    theme::paint_cut(ui.painter(), rect, dysto::CUT, dysto::PRESSED, Stroke::NONE);
+                } else {
+                    ui.painter().rect_filled(rect, 8.0, fade(LINE, 0.14));
+                }
                 ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
             }
             icons::paint(
                 ui,
                 Rect::from_center_size(rect.center(), vec2(18.0, 18.0)),
                 &icons::PLUS,
-                LINE,
+                pick(LINE, dysto::RED),
             );
             if response.on_hover_text(t.new_tab).clicked() {
                 self.actions.push(Action::NewTab);
@@ -1598,13 +1644,14 @@ impl Window {
         let full = ui.max_rect();
         let y = full.bottom() - 0.5;
         let painter = ui.painter();
+        let line = Stroke::new(1.0, pick(theme::hair(), dysto::LINE));
         match active_rect {
             Some(r) if r.width() > 0.0 => {
-                painter.hline(full.left()..=r.left(), y, Stroke::new(1.0, theme::hair()));
-                painter.hline(r.right()..=full.right(), y, Stroke::new(1.0, theme::hair()));
+                painter.hline(full.left()..=r.left(), y, line);
+                painter.hline(r.right()..=full.right(), y, line);
             }
             _ => {
-                painter.hline(full.x_range(), y, Stroke::new(1.0, theme::hair()));
+                painter.hline(full.x_range(), y, line);
             }
         }
     }
@@ -1641,24 +1688,29 @@ impl Window {
         } else if d.out {
             let rect = Rect::from_min_size(d.at - d.grab, vec2(width, 36.0));
             let painter = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::unique("tab-ghost")));
-            let top = CornerRadius {
-                nw: 10,
-                ne: 10,
-                sw: 0,
-                se: 0,
-            };
-            painter.add(theme::glow(LINE, 10, 0.35).as_shape(rect, top));
-            painter.rect_filled(rect, top, theme::BG);
-            painter.rect_stroke(
-                rect,
-                top,
-                Stroke::new(1.0, tint(LINE, 0.6)),
-                egui::StrokeKind::Inside,
-            );
+            if theme::dysto() {
+                let outline = Stroke::new(1.0, dysto::ON);
+                theme::paint_cut(&painter, rect, DYSTO_TAB_CUT, dysto::EDITOR_BG, outline);
+            } else {
+                let top = CornerRadius {
+                    nw: 10,
+                    ne: 10,
+                    sw: 0,
+                    se: 0,
+                };
+                painter.add(theme::glow(LINE, 10, 0.35).as_shape(rect, top));
+                painter.rect_filled(rect, top, theme::BG);
+                painter.rect_stroke(
+                    rect,
+                    top,
+                    Stroke::new(1.0, tint(LINE, 0.6)),
+                    egui::StrokeKind::Inside,
+                );
+            }
             let mut job = LayoutJob::simple_singleline(
                 self.tabs[from].title(self.t().untitled),
-                FontId::proportional(14.0),
-                tint(LINE, 0.25),
+                tab_font(),
+                pick(tint(LINE, 0.25), dysto::BRIGHT),
             );
             job.wrap = TextWrapping {
                 max_width: width - 28.0,
@@ -1711,16 +1763,18 @@ impl Window {
             let close = i == 2;
             if response.hovered() {
                 let fill = if close {
-                    theme::DANGER
+                    pick(theme::DANGER, dysto::MAIN)
                 } else {
-                    fade(LINE, 0.14)
+                    pick(fade(LINE, 0.14), dysto::PRESSED)
                 };
                 ui.painter().rect_filled(rect, 0.0, fill);
             }
-            let color = if response.hovered() {
-                TEXT
-            } else {
-                tint(LINE, 0.55)
+            let color = match (theme::dysto(), response.hovered()) {
+                (false, true) => TEXT,
+                (false, false) => tint(LINE, 0.55),
+                (true, true) if close => dysto::BRIGHT,
+                (true, true) => dysto::TEXT,
+                (true, false) => dysto::MUTED,
             };
             icons::paint(
                 ui,
@@ -1742,21 +1796,24 @@ impl Window {
         let t = self.t();
         let (md, view) = (self.tab().md, self.tab().shown_view());
         let mut actions = Vec::new();
-        let item = |ui: &mut Ui,
-                    actions: &mut Vec<Action>,
-                    label: &str,
-                    keys: &str,
-                    action: Action| {
-            if ui
-                .add(Button::new(label).shortcut_text(RichText::new(keys).size(12.0).color(MUTED)))
-                .clicked()
-            {
-                actions.push(action);
-            }
-        };
+        let item =
+            |ui: &mut Ui, actions: &mut Vec<Action>, label: &str, keys: &str, action: Action| {
+                if ui
+                    .add(
+                        Button::new(label).shortcut_text(
+                            RichText::new(keys)
+                                .size(12.0)
+                                .color(pick(MUTED, dysto::MUTED)),
+                        ),
+                    )
+                    .clicked()
+                {
+                    actions.push(action);
+                }
+            };
         ui.horizontal_centered(|ui| {
             MenuBar::new().ui(ui, |ui| {
-                MenuButton::new(t.file).ui(ui, |ui| {
+                MenuButton::new(menu_title(t.file)).ui(ui, |ui| {
                     ui.set_min_width(250.0);
                     item(ui, &mut actions, t.new_tab, "Ctrl+N", Action::NewTab);
                     item(ui, &mut actions, t.open, "Ctrl+O", Action::Open);
@@ -1777,7 +1834,7 @@ impl Window {
                         Action::Close(self.tabs[self.active].id),
                     );
                 });
-                MenuButton::new(t.edit).ui(ui, |ui| {
+                MenuButton::new(menu_title(t.edit)).ui(ui, |ui| {
                     ui.set_min_width(250.0);
                     item(ui, &mut actions, t.undo, "Ctrl+Z", Action::Undo);
                     item(ui, &mut actions, t.redo, "Ctrl+Y", Action::Redo);
@@ -1792,7 +1849,7 @@ impl Window {
                     ui.separator();
                     item(ui, &mut actions, t.select_all, "Ctrl+A", Action::SelectAll);
                 });
-                MenuButton::new(t.view).ui(ui, |ui| {
+                MenuButton::new(menu_title(t.view)).ui(ui, |ui| {
                     ui.set_min_width(250.0);
                     item(ui, &mut actions, t.zoom_in, "Ctrl+Plus", Action::Zoom(10));
                     item(
@@ -1844,7 +1901,8 @@ impl Window {
     fn format_bar(t: &Dict, ui: &mut Ui, enabled: bool, actions: &mut Vec<Action>) {
         ui.add_space(14.0);
         let (rect, _) = ui.allocate_exact_size(vec2(1.0, 28.0), Sense::hover());
-        ui.painter().rect_filled(rect, 0.0, theme::hair());
+        ui.painter()
+            .rect_filled(rect, 0.0, pick(theme::hair(), dysto::LINE));
         ui.add_space(10.0);
         ui.spacing_mut().item_spacing.x = 2.0;
         let heading = theme::icon_button(ui, &icons::HEADING, t.heading, enabled, true, false);
@@ -1906,7 +1964,7 @@ impl Window {
         let small = |s: String| {
             RichText::new(s)
                 .size(12.0)
-                .color(MUTED)
+                .color(pick(MUTED, dysto::MUTED))
                 .extra_letter_spacing(0.5)
         };
         let (line, col) = line_col(&tab.text, tab.cursor.end);
@@ -1949,7 +2007,7 @@ impl Window {
         let t = self.t();
         let name = RichText::new(code.unwrap_or(t.plain_text))
             .size(12.0)
-            .color(MUTED)
+            .color(pick(MUTED, dysto::MUTED))
             .extra_letter_spacing(0.5);
         let button = ui
             .add(Button::new(name).frame_when_inactive(false))
@@ -2038,14 +2096,15 @@ impl Window {
                     ui.painter().rect_filled(
                         Rect::from_center_size(handle.center(), vec2(3.0, rect.height())),
                         0.0,
-                        fade(LINE, 0.25),
+                        pick(fade(LINE, 0.25), dysto::LINE),
                     );
                 }
-                ui.painter().vline(
-                    x + 0.5,
-                    rect.y_range(),
-                    Stroke::new(1.0, if lit { LINE } else { theme::hair() }),
-                );
+                let line = match lit {
+                    true => pick(LINE, dysto::ON),
+                    false => pick(theme::hair(), dysto::LINE),
+                };
+                ui.painter()
+                    .vline(x + 0.5, rect.y_range(), Stroke::new(1.0, line));
             }
         }
     }
@@ -2109,7 +2168,8 @@ impl Window {
     fn editor_pane(&mut self, ui: &mut Ui, rect: Rect) {
         let mut ui = ui.new_child(UiBuilder::new().max_rect(rect));
         ui.set_clip_rect(rect.intersect(ui.clip_rect()));
-        ui.painter().rect_filled(rect, 0.0, theme::EDITOR_BG);
+        ui.painter()
+            .rect_filled(rect, 0.0, pick(theme::EDITOR_BG, dysto::EDITOR_BG));
         if self.find.is_some() {
             self.find_bar(&mut ui);
         }
@@ -2304,10 +2364,15 @@ impl Window {
     // ── Dialogs ───────────────────────────────────────────────────────
 
     fn heading(ui: &mut Ui, text: &str, color: Color32) {
+        let font = if theme::dysto() {
+            theme::DISPLAY
+        } else {
+            theme::NEON
+        };
         ui.vertical_centered(|ui| {
             ui.label(
                 RichText::new(text)
-                    .font(FontId::new(22.0, family(theme::NEON)))
+                    .font(FontId::new(22.0, family(font)))
                     .color(color),
             )
         });
@@ -2318,11 +2383,6 @@ impl Window {
             return;
         };
         let t = self.t();
-        let modal = |id: &str| {
-            Modal::new(Id::unique(id))
-                .frame(theme::neon_box(LINE))
-                .backdrop_color(Color32::from_rgba_unmultiplied(1, 1, 6, 184))
-        };
         self.dialog = match dialog {
             Dialog::SavePrompt(id) => {
                 let Some(i) = self.tabs.iter().position(|tab| tab.id == id) else {
@@ -2330,12 +2390,20 @@ impl Window {
                 };
                 let name = self.tabs[i].title(t.untitled);
                 let mut choice = None;
-                let response = modal("save-prompt").show(ctx, |ui| {
+                let response = modal(ctx, "save-prompt", |ui| {
                     ui.set_width(380.0);
                     ui.spacing_mut().item_spacing.y = 14.0;
-                    Self::heading(ui, &fill(t.save_prompt, &[&name]), TEXT);
+                    Self::heading(
+                        ui,
+                        &fill(t.save_prompt, &[&name]),
+                        pick(TEXT, dysto::BRIGHT),
+                    );
                     ui.vertical_centered(|ui| {
-                        ui.label(RichText::new(t.save_prompt_hint).size(13.0).color(MUTED))
+                        ui.label(
+                            RichText::new(t.save_prompt_hint)
+                                .size(13.0)
+                                .color(pick(MUTED, dysto::MUTED)),
+                        )
                     });
                     choice = theme::button_row(
                         ui,
@@ -2373,12 +2441,20 @@ impl Window {
                 };
                 let name = self.tabs[i].title(t.untitled);
                 let mut choice = None;
-                let response = modal("reload-prompt").show(ctx, |ui| {
+                let response = modal(ctx, "reload-prompt", |ui| {
                     ui.set_width(380.0);
                     ui.spacing_mut().item_spacing.y = 14.0;
-                    Self::heading(ui, &fill(t.reload_prompt, &[&name]), theme::DANGER);
+                    Self::heading(
+                        ui,
+                        &fill(t.reload_prompt, &[&name]),
+                        pick(theme::DANGER, dysto::RED),
+                    );
                     ui.vertical_centered(|ui| {
-                        ui.label(RichText::new(t.reload_prompt_hint).size(13.0).color(MUTED))
+                        ui.label(
+                            RichText::new(t.reload_prompt_hint)
+                                .size(13.0)
+                                .color(pick(MUTED, dysto::MUTED)),
+                        )
                     });
                     choice = theme::button_row(
                         ui,
@@ -2404,13 +2480,16 @@ impl Window {
                 let mut wide = self.settings.wide_split;
                 let mut sync = self.settings.scroll_sync;
                 let mut speed = self.settings.scroll_speed;
+                let mut look = self.settings.look;
+                let mut preview = self.settings.dysto_preview;
                 let mut changelog = false;
                 let mut licenses = false;
                 let mut done = false;
-                let response = modal("settings").show(ctx, |ui| {
+                let response = modal(ctx, "settings", |ui| {
                     ui.set_width(340.0);
                     ui.spacing_mut().item_spacing.y = 14.0;
-                    ui.vertical_centered(|ui| theme::neon_text(ui, "DYSTOPAD", 30.0, theme::LOGO));
+                    let logo = pick(theme::LOGO, dysto::RED);
+                    ui.vertical_centered(|ui| theme::neon_text(ui, "DYSTOPAD", 30.0, logo));
                     ui.horizontal(|ui| {
                         ui.label(t.language);
                         ComboBox::from_id_salt("language")
@@ -2422,10 +2501,29 @@ impl Window {
                                 }
                             });
                     });
+                    let look_name = |l: Look| match l {
+                        Look::Dysto => t.look_dysto,
+                        Look::Neon => t.look_neon,
+                    };
+                    ui.horizontal(|ui| {
+                        ui.label(t.look);
+                        ComboBox::from_id_salt("look")
+                            .selected_text(look_name(look))
+                            .width(160.0)
+                            .show_ui(ui, |ui| {
+                                for l in [Look::Dysto, Look::Neon] {
+                                    ui.selectable_value(&mut look, l, look_name(l));
+                                }
+                            });
+                    });
                     theme::switch(ui, &mut wrap, t.word_wrap);
                     theme::switch(ui, &mut code_wrap, t.code_wrap);
                     theme::switch(ui, &mut wide, t.wide_split);
                     theme::switch(ui, &mut sync, t.scroll_sync);
+                    // The Dysto preview only exists in the Dysto look.
+                    ui.add_enabled_ui(look == Look::Dysto, |ui| {
+                        theme::switch(ui, &mut preview, t.dysto_preview)
+                    });
                     let shown = format!("{speed:.2}×")
                         .replace(".00", "")
                         .replace(".50", ".5");
@@ -2433,11 +2531,15 @@ impl Window {
                     ui.vertical_centered(|ui| {
                         ui.horizontal(|ui| {
                             let version = fill(t.version, &[&VERSION]);
-                            let muted = |text: &str| RichText::new(text).size(13.0).color(MUTED);
+                            let muted = |text: &str| {
+                                RichText::new(text)
+                                    .size(13.0)
+                                    .color(pick(MUTED, dysto::MUTED))
+                            };
                             let link = |ui: &mut Ui, text: &str| {
                                 let text = RichText::new(text)
                                     .size(13.0)
-                                    .color(tint(LINE, 0.5))
+                                    .color(pick(tint(LINE, 0.5), dysto::RED))
                                     .underline();
                                 ui.add(egui::Label::new(text).sense(Sense::click()))
                                     .on_hover_cursor(CursorIcon::PointingHand)
@@ -2463,7 +2565,7 @@ impl Window {
                     done = theme::button_row(ui, &[(t.done, ButtonKind::Primary)]).is_some();
                 });
                 let s = &mut self.settings;
-                let new = (lang, wrap, code_wrap, wide, sync, speed);
+                let new = (lang, wrap, code_wrap, wide, sync, speed, look, preview);
                 let old = (
                     s.lang,
                     s.wrap,
@@ -2471,6 +2573,8 @@ impl Window {
                     s.wide_split,
                     s.scroll_sync,
                     s.scroll_speed,
+                    s.look,
+                    s.dysto_preview,
                 );
                 if new != old {
                     (
@@ -2480,6 +2584,8 @@ impl Window {
                         s.wide_split,
                         s.scroll_sync,
                         s.scroll_speed,
+                        s.look,
+                        s.dysto_preview,
                     ) = new;
                     self.save_settings();
                 }
@@ -2498,10 +2604,10 @@ impl Window {
             Dialog::Changelog(mut preview) => {
                 let screen = ctx.content_rect();
                 let mut close = false;
-                let response = modal("changelog").show(ctx, |ui| {
+                let response = modal(ctx, "changelog", |ui| {
                     ui.set_width((screen.width() * 0.9).min(720.0));
                     ui.spacing_mut().item_spacing.y = 14.0;
-                    Self::heading(ui, t.changelog, TEXT);
+                    Self::heading(ui, t.changelog, pick(TEXT, dysto::BRIGHT));
                     let (rect, _) = ui.allocate_exact_size(
                         vec2(ui.available_width(), (screen.height() * 0.62).min(560.0)),
                         Sense::hover(),
@@ -2521,10 +2627,10 @@ impl Window {
             Dialog::GoTo { mut line, focus } => {
                 let mut go = false;
                 let mut cancel = false;
-                let response = modal("go-to").show(ctx, |ui| {
+                let response = modal(ctx, "go-to", |ui| {
                     ui.set_width(300.0);
                     ui.spacing_mut().item_spacing.y = 14.0;
-                    Self::heading(ui, t.go_to.trim_end_matches('…'), TEXT);
+                    Self::heading(ui, t.go_to.trim_end_matches('…'), pick(TEXT, dysto::BRIGHT));
                     ui.vertical_centered(|ui| {
                         let field = theme::field(
                             ui,
@@ -2584,6 +2690,17 @@ impl Window {
             .interactable(false)
             .show(ctx, |ui| {
                 for (message, _) in &self.toasts {
+                    if theme::dysto() {
+                        // Errors: a red outline, no glow.
+                        cut_frame(ui, dysto::POPUP, dysto::RED, |ui| {
+                            Frame::new()
+                                .inner_margin(Margin::symmetric(16, 8))
+                                .show(ui, |ui| ui.label(RichText::new(message).color(dysto::TEXT)))
+                                .response
+                                .rect
+                        });
+                        continue;
+                    }
                     Frame::new()
                         .fill(Color32::from_rgb(0x0b, 0x07, 0x10))
                         .stroke(Stroke::new(1.0, theme::DANGER))
@@ -2649,13 +2766,19 @@ impl Window {
         }
         self.close_tabs();
 
+        if theme::dysto() {
+            // The bars' dividers (panel lines, separators): Dysto's line.
+            ui.visuals_mut().widgets.noninteractive.bg_stroke = Stroke::new(1.0, dysto::LINE);
+        }
         let bar = |top: i8| {
-            Frame::new().fill(theme::BG).inner_margin(Margin {
-                left: 10,
-                right: 10,
-                top,
-                bottom: 0,
-            })
+            Frame::new()
+                .fill(pick(theme::BG, dysto::BG))
+                .inner_margin(Margin {
+                    left: 10,
+                    right: 10,
+                    top,
+                    bottom: 0,
+                })
         };
         Panel::top("tabs")
             .frame(bar(8))
@@ -2688,6 +2811,89 @@ impl Window {
             ctx.request_repaint();
         }
     }
+}
+
+/// The color for the look in use: `neon` in the Neon look, `dysto` in the Dysto one.
+fn pick(neon: Color32, dysto: Color32) -> Color32 {
+    if theme::dysto() { dysto } else { neon }
+}
+
+/// The tabs' font: Chakra Petch in the Dysto look, Quicksand in the Neon one; the same size.
+fn tab_font() -> FontId {
+    match theme::dysto() {
+        true => FontId::new(14.0, family(theme::DISPLAY)),
+        false => FontId::proportional(14.0),
+    }
+}
+
+/// A menu bar title: Dysto's text color; in the Neon look the style's.
+fn menu_title(title: &str) -> RichText {
+    match theme::dysto() {
+        true => RichText::new(title).color(dysto::TEXT),
+        false => RichText::new(title),
+    }
+}
+
+/// How far the Dysto tabs' top-left corner is cut.
+const DYSTO_TAB_CUT: f32 = 8.0;
+
+/// Dysto's selected tab: its top-left corner cut, an `ON` outline, open at the bottom into the bar below.
+fn paint_dysto_tab(painter: &egui::Painter, rect: Rect) {
+    let c = DYSTO_TAB_CUT;
+    let (l, r, t, b) = (rect.left(), rect.right(), rect.top(), rect.bottom() + 1.0);
+    let fill = vec![
+        pos2(l + c, t),
+        pos2(r, t),
+        pos2(r, b),
+        pos2(l, b),
+        pos2(l, t + c),
+    ];
+    painter.add(Shape::convex_polygon(fill, dysto::EDITOR_BG, Stroke::NONE));
+    let (l, r, t) = (l + 0.5, r - 0.5, t + 0.5);
+    let outline = vec![
+        pos2(l, b),
+        pos2(l, t + c - 0.5),
+        pos2(l + c - 0.5, t),
+        pos2(r, t),
+        pos2(r, b),
+    ];
+    painter.add(Shape::line(outline, Stroke::new(1.0, dysto::ON)));
+}
+
+/// Dysto's frame for dialogs, the find bar and toasts: a `Frame` can't cut corners, so the cut shape is painted under
+/// what `add` draws, around the rect it returns, with a 1px outline. Paints nothing in the Neon look.
+fn cut_frame(ui: &mut Ui, fill: Color32, outline: Color32, add: impl FnOnce(&mut Ui) -> Rect) {
+    let under = ui.painter().add(Shape::Noop);
+    let rect = add(ui);
+    if theme::dysto() {
+        let points = theme::cut_points(rect.shrink(0.5), dysto::CUT_FRAME - 0.5);
+        let shape = Shape::convex_polygon(points, fill, Stroke::new(1.0, outline));
+        ui.painter().set(under, shape);
+    }
+}
+
+/// A dialog: `neon_box` in the Neon look, a cut frame with an `ON` outline in the Dysto one.
+fn modal(ctx: &Context, id: &str, add: impl FnOnce(&mut Ui)) -> egui::ModalResponse<()> {
+    let margin = Margin::symmetric(26, 22);
+    let (frame, backdrop) = match theme::dysto() {
+        true => (
+            Frame::new().inner_margin(margin),
+            Color32::from_black_alpha(153),
+        ),
+        false => (
+            theme::neon_box(LINE),
+            Color32::from_rgba_unmultiplied(1, 1, 6, 184),
+        ),
+    };
+    Modal::new(Id::unique(id))
+        .frame(frame)
+        .backdrop_color(backdrop)
+        .show(ctx, |ui| {
+            cut_frame(ui, dysto::POPUP, dysto::ON, |ui| {
+                add(ui);
+                ui.min_rect() + margin
+            })
+        })
 }
 
 /// The window has no frame, so its outermost pixels resize it. Registered after everything else, so they win.
@@ -2986,8 +3192,48 @@ mod tests {
             }
             let dialog = ctx.memory(|m| m.area_rect(Id::unique("settings"))).unwrap();
             assert!(screen.contains_rect(dialog), "{dialog:?}");
-            // 340 wide plus its margins (395 in English and German).
+            // 340 wide plus its margins (392 in the Dysto look, 395 in the Neon one, which has a 1.5 px outline).
             assert!(dialog.width() < 400.0, "{lang:?}: {dialog:?}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Settings, with the Look row and the Dysto Preview switch, fit the smallest window in English and German.
+    #[test]
+    fn settings_with_look_fit() {
+        let dir = std::env::temp_dir().join(format!("dystopad-look-{}", std::process::id()));
+        // Safety: set before anything reads it; the test touches no other environment.
+        unsafe { std::env::set_var("DYSTOPAD_DATA_DIR", &dir) };
+        let ctx = Context::default();
+        theme::install_fonts(&ctx);
+        let mut w = Window::new(
+            ViewportId::ROOT,
+            ViewportBuilder::default(),
+            Settings::default(),
+            vec![Tab::new()],
+        );
+        w.dialog = Some(Dialog::Settings);
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(1093.0, 560.0));
+        for lang in [Lang::En, Lang::De] {
+            w.settings.lang = lang;
+            let mut shapes = Vec::new();
+            for _ in 0..3 {
+                let input = egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(input, |ui| w.ui(ui, true));
+                out.textures_delta.clear();
+                shapes = out.shapes;
+            }
+            let t = lang.dict();
+            let dialog = ctx.memory(|m| m.area_rect(Id::unique("settings"))).unwrap();
+            // 392×417 in the Dysto look.
+            assert!(screen.contains_rect(dialog), "{lang:?}: {dialog:?}");
+            for text in [t.look, t.dysto_preview, t.done] {
+                let at = find_text(&shapes, text).unwrap_or_else(|| panic!("{lang:?}: {text}"));
+                assert!(dialog.contains_rect(at), "{lang:?}: {text} at {at:?}");
+            }
         }
         let _ = std::fs::remove_dir_all(dir);
     }

@@ -2,7 +2,14 @@
 
 Versions are `major.minor.hotfix`. Each version is a `vX.Y.Z` tag on the Releases page, with a Windows installer, a portable Windows `.exe`, a Linux `.deb` and a Linux AppImage.
 
-## 1.5.1
+## 1.6.0 (2026-12-06)
+
+- **A new look, Dysto,** is the default: soft red on black, with thin dark-red lines, corners cut at an angle and no glow. It's kept low in contrast, so it's easy on the eyes when you read for hours. Syntax colors and the colors of GitHub's alerts stay as they were.
+- **Settings → Look** switches between Dysto and the neon look of earlier versions.
+- **Settings → Dysto Preview** draws the Markdown preview in the Dysto look too. It's off by default, so the preview keeps GitHub's dark style.
+- **A new app icon** to match: a red ".Md" on a black square with cut corners.
+
+## 1.5.1 (2026-12-03)
 
 - **Licenses** in Settings, next to "What's new", opens the licenses of everything DystoPad is built from in the browser: the fonts, icons, syntax definitions and Rust libraries, and DystoPad's own GPL. Every download now carries them, the portable `.exe` included.
 

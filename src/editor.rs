@@ -11,7 +11,7 @@ use egui::text_edit::TextEditState;
 use egui::{
     Color32, Context, Event, FontFamily, FontId, Galley, Id, InputState, Key, Modifiers, Stroke, Ui,
 };
-use pulldown_cmark::{CodeBlockKind, Event as Md, Parser, Tag, TagEnd};
+use pulldown_cmark::{CodeBlockKind, Event as Md, HeadingLevel, Parser, Tag, TagEnd};
 
 use crate::highlight::{self, Span};
 use crate::theme::{self, MONO_BOLD, category as cat, family, tint};
@@ -34,11 +34,28 @@ const NUMBER: u8 = 9;
 const FUNCTION: u8 = 10;
 const TYPE: u8 = 11;
 const INVALID: u8 = 12;
+const HEADING2: u8 = 13;
+const HEADING3: u8 = 14;
 
 fn color(index: u8) -> Color32 {
+    if theme::dysto() {
+        use theme::dysto as d;
+        // Markdown in shades of red; code keeps the neon colors below.
+        match index {
+            MARK => return d::MARK,
+            HEADING => return d::H1,
+            HEADING2 => return d::H2,
+            HEADING3 => return d::H3,
+            STRONG => return d::BRIGHT,
+            LINK => return d::LINK,
+            QUOTE => return d::MUTED,
+            TEXT => return d::TEXT,
+            _ => {}
+        }
+    }
     match index {
         MARK => tint(cat::VIOLET, 0.7),
-        HEADING => tint(theme::LINE, 0.45),
+        HEADING | HEADING2 | HEADING3 => tint(theme::LINE, 0.45),
         STRONG => Color32::WHITE,
         LINK => tint(theme::LINE, 0.7),
         CODE => tint(theme::MONEY, 0.55),
@@ -72,6 +89,8 @@ const ITALIC: u8 = 2;
 const STRIKE: u8 = 4;
 const MATCH: u8 = 8;
 const CURRENT: u8 = 16;
+/// A heading's `#` marks: the mark color in the Neon look, the heading's in the Dysto look.
+const HASH: u8 = 32;
 
 #[derive(Clone, Copy, PartialEq, Default)]
 struct Fmt {
@@ -110,11 +129,16 @@ fn markdown(text: &str, styles: &mut Styles, code_cache: &mut HashMap<u64, Arc<V
     for (event, r) in Parser::new_ext(&parsed, markdown::options()).into_offset_iter() {
         let src = &text[r.clone()];
         match event {
-            Md::Start(Tag::Heading { .. }) => {
-                styles.color(r.clone(), HEADING);
+            Md::Start(Tag::Heading { level, .. }) => {
+                let c = match level {
+                    HeadingLevel::H1 => HEADING,
+                    HeadingLevel::H2 => HEADING2,
+                    _ => HEADING3,
+                };
+                styles.color(r.clone(), c);
                 styles.flag(r.clone(), BOLD);
                 let hashes = src.len() - src.trim_start_matches('#').len();
-                styles.color(r.start..r.start + hashes, MARK);
+                styles.flag(r.start..r.start + hashes, HASH);
             }
             Md::Start(Tag::Strong) => {
                 styles.color(r.clone(), STRONG);
@@ -253,7 +277,15 @@ impl Highlighter {
     ) -> Arc<Galley> {
         let key = {
             let mut h = DefaultHasher::new();
-            (text, size.to_bits(), colors, matches, current).hash(&mut h);
+            (
+                text,
+                size.to_bits(),
+                colors,
+                matches,
+                current,
+                theme::dysto(),
+            )
+                .hash(&mut h);
             h.finish()
         };
         if key != self.key {
@@ -302,7 +334,7 @@ impl Highlighter {
                 let fmt = styles.0[start];
                 job.append(&text[start..b], 0.0, text_format(fmt, size));
                 if fmt.flags & STRIKE != 0 {
-                    self.strikes.push((start..b, color(fmt.color)));
+                    self.strikes.push((start..b, fmt_color(fmt)));
                 }
                 start = b;
             }
@@ -375,12 +407,18 @@ pub fn paint_line_numbers(
     let clip = ui.clip_rect();
     let gutter = egui::Rect::from_x_y_ranges(clip.left()..=clip.left() + width, clip.y_range());
     let painter = ui.painter();
-    painter.rect_filled(gutter, 0.0, theme::EDITOR_BG);
-    painter.vline(
-        gutter.right(),
-        gutter.y_range(),
-        Stroke::new(1.0, theme::hair()),
-    );
+    let dysto = theme::dysto();
+    if dysto {
+        // The Dysto gutter has no line of its own, as in the mockup.
+        painter.rect_filled(gutter, 0.0, theme::dysto::EDITOR_BG);
+    } else {
+        painter.rect_filled(gutter, 0.0, theme::EDITOR_BG);
+        painter.vline(
+            gutter.right(),
+            gutter.y_range(),
+            Stroke::new(1.0, theme::hair()),
+        );
+    }
     let current_row = galley.layout_from_cursor(CCursor::new(cursor)).row;
     let (mut line, mut starts, mut current) = (0, true, 0);
     for (i, row) in galley.rows.iter().enumerate() {
@@ -408,10 +446,11 @@ pub fn paint_line_numbers(
             continue;
         }
         let mut format = text_format(Fmt::default(), size);
-        format.color = if line == current {
-            theme::TEXT
-        } else {
-            theme::fade(theme::MUTED, 0.7)
+        format.color = match (line == current, dysto) {
+            (true, false) => theme::TEXT,
+            (false, false) => theme::fade(theme::MUTED, 0.7),
+            (true, true) => theme::dysto::TEXT,
+            (false, true) => theme::dysto::GUTTER,
         };
         let number = painter.layout_job(LayoutJob::single_section(line.to_string(), format));
         let at = egui::pos2(gutter.right() - size * 0.8 - number.size().x, top);
@@ -419,8 +458,21 @@ pub fn paint_line_numbers(
     }
 }
 
+fn fmt_color(f: Fmt) -> Color32 {
+    if f.flags & HASH != 0 && !theme::dysto() {
+        color(MARK)
+    } else {
+        color(f.color)
+    }
+}
+
 fn text_format(f: Fmt, size: f32) -> TextFormat {
-    let c = color(f.color);
+    let c = fmt_color(f);
+    let hit = if theme::dysto() {
+        theme::dysto::RED
+    } else {
+        theme::MONEY
+    };
     TextFormat {
         font_id: FontId::new(
             size,
@@ -434,9 +486,9 @@ fn text_format(f: Fmt, size: f32) -> TextFormat {
         line_height: Some(size * LINE),
         italics: f.flags & ITALIC != 0,
         background: if f.flags & CURRENT != 0 {
-            theme::fade(theme::MONEY, 0.45)
+            theme::fade(hit, 0.45)
         } else if f.flags & MATCH != 0 {
-            theme::fade(theme::MONEY, 0.2)
+            theme::fade(hit, 0.2)
         } else {
             Color32::TRANSPARENT
         },
@@ -598,10 +650,8 @@ mod tests {
 
     #[test]
     fn colors_markdown() {
-        assert_eq!(
-            colors("# Title"),
-            [("#".into(), MARK), (" Title".into(), HEADING)]
-        );
+        assert_eq!(colors("# Title"), [("# Title".into(), HEADING)]);
+        assert_eq!(colors("### Deep"), [("### Deep".into(), HEADING3)]);
         assert_eq!(
             colors("a **b** c")[1..4],
             [
@@ -634,5 +684,29 @@ mod tests {
                 .collect::<Vec<_>>()
         );
         assert!(found.contains(&("x".into(), FUNCTION)));
+    }
+
+    #[test]
+    fn dysto_reddens_markdown_but_not_code() {
+        theme::apply(
+            &egui::Context::default(),
+            crate::session::Look::Dysto,
+            false,
+        );
+        let text = "## heading";
+        let mut styles = Styles(vec![Fmt::default(); text.len()]);
+        markdown(text, &mut styles, &mut HashMap::new());
+        for b in [0, 3] {
+            assert_eq!(text_format(styles.0[b], 14.0).color, theme::dysto::H2);
+        }
+        let mut code = highlight::Code::default();
+        code.update("Rust", "fn main() {}");
+        let (range, c) = code.spans().find(|(_, c)| neon(*c) == KEYWORD).unwrap();
+        assert_eq!(range, 0..2);
+        let fmt = Fmt {
+            color: neon(c),
+            flags: 0,
+        };
+        assert_eq!(text_format(fmt, 14.0).color, tint(cat::PINK_RED, 0.7));
     }
 }

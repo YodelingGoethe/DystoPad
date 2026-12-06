@@ -1,5 +1,6 @@
 //! The Markdown preview, laid out like GitHub's dark theme (github-markdown-css), scaled with the zoom.
-//! Sizes are GitHub's CSS pixels times `z`.
+//! Sizes are GitHub's CSS pixels times `z`. With "Dysto Preview" on (`theme::dysto_preview`) it takes the Dysto
+//! look's colors, fonts and cut corners instead; code colors and alerts stay GitHub's.
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -16,7 +17,7 @@ use pulldown_cmark::Alignment;
 
 use crate::highlight::{self, Span};
 use crate::markdown::{self, Alert, Block, Doc, Inlines, Item, Piece, Style};
-use crate::theme::{GH, GH_BOLD, MONO_BOLD, family};
+use crate::theme::{self, DISPLAY, GH, GH_BOLD, MONO_BOLD, UI_BOLD, dysto, family};
 use crate::{files, format, icons, mermaid};
 
 const fn rgba(hex: u32, a: u8) -> Color32 {
@@ -32,6 +33,54 @@ const BORDER_MUTED: Color32 = rgba(0x3d444d, 0xb3);
 const CODE_BG: Color32 = rgba(0x151b23, 0xff);
 const INLINE_CODE_BG: Color32 = rgba(0x656c76, 0x33);
 const CHECKED: Color32 = rgba(0x1f6feb, 0xff);
+
+/// The colors the preview is drawn in: GitHub's dark theme or the Dysto look's.
+struct Palette {
+    bg: Color32,
+    fg: Color32,
+    muted: Color32,
+    link: Color32,
+    border: Color32,
+    border_muted: Color32,
+    code_bg: Color32,
+    inline_code_bg: Color32,
+    /// A ticked checkbox and its tick, and the border and inside of an empty one.
+    checked: Color32,
+    tick: Color32,
+    unchecked: Color32,
+    unchecked_bg: Color32,
+}
+
+const GITHUB: Palette = Palette {
+    bg: BG,
+    fg: FG,
+    muted: MUTED,
+    link: LINK,
+    border: BORDER,
+    border_muted: BORDER_MUTED,
+    code_bg: CODE_BG,
+    inline_code_bg: INLINE_CODE_BG,
+    checked: CHECKED,
+    tick: Color32::WHITE,
+    unchecked: MUTED,
+    unchecked_bg: Color32::TRANSPARENT,
+};
+
+const DYSTO: Palette = Palette {
+    bg: dysto::EDITOR_BG,
+    fg: dysto::TEXT,
+    muted: dysto::MUTED,
+    link: dysto::RED,
+    border: dysto::LINE,
+    border_muted: dysto::LINE,
+    code_bg: dysto::PREVIEW_CODE_BG,
+    // GitHub's translucent grey, warmed to red.
+    inline_code_bg: rgba(0x8a5a5a, 0x33),
+    checked: dysto::MAIN,
+    tick: dysto::EDITOR_BG,
+    unchecked: dysto::EDGE,
+    unchecked_bg: dysto::FIELD,
+};
 
 #[derive(Default)]
 pub struct Preview {
@@ -52,6 +101,8 @@ pub struct Preview {
     pub marks: Vec<(usize, f32)>,
     /// An offset to scroll to in the next frame (linked scrolling).
     pub target: Option<f32>,
+    /// The preview was last drawn in the Dysto look; its diagrams are redrawn when that changes.
+    dysto: bool,
 }
 
 type Diagram = (Option<Arc<[u8]>>, bool);
@@ -66,6 +117,8 @@ struct Look {
     size: f32,
     color: Color32,
     bold: bool,
+    /// A heading: the display font in the Dysto look.
+    heading: bool,
     /// Line height as a factor of the size.
     line: f32,
 }
@@ -110,9 +163,18 @@ impl Preview {
             self.scroll_to = None;
             self.scroll_waited = false;
         }
+        let dysto = theme::dysto_preview();
+        if dysto != std::mem::replace(&mut self.dysto, dysto) {
+            for h in self.mermaid.drain().map(|(h, _)| h) {
+                ui.ctx().forget_image(&diagram_uri(h));
+            }
+        }
+        let p = if dysto { &DYSTO } else { &GITHUB };
         let z = zoom;
         let mut r = Render {
             z,
+            dysto,
+            p,
             links: &self.doc.links,
             base: path,
             code: &mut self.code,
@@ -128,7 +190,7 @@ impl Preview {
         if let Some(target) = self.target.take() {
             area = area.vertical_scroll_offset(target);
         }
-        egui::Frame::new().fill(BG).show(ui, |ui| {
+        egui::Frame::new().fill(p.bg).show(ui, |ui| {
             let out = area.show(ui, |ui| {
                 r.origin = ui.min_rect().top();
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
@@ -150,10 +212,12 @@ impl Preview {
                     ui.add_space((width - outer) / 2.0 + pad);
                     ui.vertical(|ui| {
                         ui.set_width(content);
+                        // Barlow is narrower than GitHub's font, so it is a size larger.
                         let body = Look {
-                            size: 16.0 * z,
-                            color: FG,
+                            size: if dysto { 17.0 } else { 16.0 } * z,
+                            color: p.fg,
                             bold: false,
+                            heading: false,
                             line: 1.5,
                         };
                         r.blocks_at(ui, &self.doc.blocks, body, 0, &self.doc.lines);
@@ -182,6 +246,8 @@ impl Preview {
 
 struct Render<'a> {
     z: f32,
+    dysto: bool,
+    p: &'static Palette,
     links: &'a [String],
     base: Option<&'a Path>,
     code: &'a mut HashMap<u64, Arc<Vec<Span>>>,
@@ -243,7 +309,12 @@ impl Render<'_> {
                 let factor = [2.0, 1.5, 1.25, 1.0, 0.875, 0.85][(*level as usize).clamp(1, 6) - 1];
                 let size = 16.0 * z * factor;
                 let top = ui.cursor().min;
-                let color = if *level == 6 { MUTED } else { look.color };
+                let color = match (self.dysto, *level) {
+                    (true, 1) => dysto::PREVIEW_H1,
+                    (true, _) => dysto::PREVIEW_H2,
+                    (false, 6) => MUTED,
+                    _ => look.color,
+                };
                 self.inlines(
                     ui,
                     text,
@@ -251,6 +322,7 @@ impl Render<'_> {
                         size,
                         color,
                         bold: true,
+                        heading: true,
                         line: 1.25,
                     },
                 );
@@ -260,7 +332,7 @@ impl Render<'_> {
                         vec2(ui.available_width(), z.max(1.0)),
                         Sense::hover(),
                     );
-                    ui.painter().rect_filled(rect, 0.0, BORDER_MUTED);
+                    ui.painter().rect_filled(rect, 0.0, self.p.border_muted);
                 }
                 self.anchor_here(ui, top, id);
             }
@@ -272,7 +344,7 @@ impl Render<'_> {
                         ui,
                         blocks,
                         Look {
-                            color: MUTED,
+                            color: self.p.muted,
                             ..look
                         },
                         depth,
@@ -281,7 +353,7 @@ impl Render<'_> {
                 ui.painter().rect_filled(
                     Rect::from_min_size(rect.min, vec2(bar, rect.height())),
                     0.0,
-                    BORDER,
+                    self.p.border,
                 );
             }
             Block::Alert(kind, blocks) => self.alert(ui, *kind, blocks, look, depth),
@@ -290,7 +362,7 @@ impl Render<'_> {
             Block::Rule => {
                 let (rect, _) =
                     ui.allocate_exact_size(vec2(ui.available_width(), 4.0 * z), Sense::hover());
-                ui.painter().rect_filled(rect, 0.0, BORDER);
+                ui.painter().rect_filled(rect, 0.0, self.p.border);
             }
         }
     }
@@ -347,14 +419,21 @@ impl Render<'_> {
             } else {
                 look.size
             };
-            let font = if st.code {
-                FontFamily::Monospace
-            } else if st.strong || look.bold {
-                family(GH_BOLD)
-            } else {
-                family(GH)
+            let font = match (st.code, self.dysto) {
+                (true, _) => FontFamily::Monospace,
+                (false, true) if look.heading => family(DISPLAY),
+                (false, true) if st.strong || look.bold => family(UI_BOLD),
+                (false, true) => FontFamily::Proportional,
+                (false, false) if st.strong || look.bold => family(GH_BOLD),
+                (false, false) => family(GH),
             };
-            let color = if st.link.is_some() { LINK } else { look.color };
+            let color = if st.link.is_some() {
+                self.p.link
+            } else if self.dysto && st.strong && !look.heading {
+                dysto::BRIGHT
+            } else {
+                look.color
+            };
             let format = TextFormat {
                 font_id: FontId::new(size, font),
                 color,
@@ -480,8 +559,13 @@ impl Render<'_> {
         for (key, r, _) in &boxes {
             if key.is_none() {
                 let pad = vec2(0.4 * r.height() * 0.85, 0.2 * r.height() * 0.85);
-                ui.painter()
-                    .rect_filled(r.expand2(pad), 6.0 * self.z, INLINE_CODE_BG);
+                let (r, fill) = (r.expand2(pad), self.p.inline_code_bg);
+                if self.dysto {
+                    let cut = dysto::CUT_SMALL * self.z;
+                    theme::paint_cut(ui.painter(), r, cut, fill, Stroke::NONE);
+                } else {
+                    ui.painter().rect_filled(r, 6.0 * self.z, fill);
+                }
             }
         }
         let mut child = ui.new_child(UiBuilder::new().max_rect(rect));
@@ -496,7 +580,7 @@ impl Render<'_> {
             for (_, r, baseline) in boxes.iter().filter(|(k, ..)| *k == Some(link)) {
                 let y = baseline + 1.5 * self.z;
                 ui.painter()
-                    .hline(r.x_range(), y, Stroke::new(self.z.max(1.0), LINK));
+                    .hline(r.x_range(), y, Stroke::new(self.z.max(1.0), self.p.link));
             }
             if ui.input(|i| i.pointer.primary_clicked()) {
                 self.follow(link);
@@ -526,17 +610,18 @@ impl Render<'_> {
         };
         let Some(uri) = uri else {
             // Without a saved file there is no folder to find a relative picture in.
+            let muted = self.p.muted;
             let galley = ui.painter().layout_job(self.job(
                 alt,
                 &[],
                 Look {
-                    color: MUTED,
+                    color: muted,
                     ..look
                 },
                 ui.available_width(),
             ));
             let (rect, _) = ui.allocate_exact_size(galley.size(), Sense::hover());
-            ui.painter().galley(rect.min, galley, MUTED);
+            ui.painter().galley(rect.min, galley, muted);
             return;
         };
         let image = egui::Image::new(uri)
@@ -565,9 +650,15 @@ impl Render<'_> {
         let pad = 16.0 * z;
         let code = code.strip_suffix('\n').unwrap_or(code);
         if lang.eq_ignore_ascii_case("mermaid") {
-            let h = hash(code);
+            // The look is part of the hash, so each look's diagram has its own URI.
+            let h = hash((code, self.dysto));
             let (svg, seen) = self.mermaid.entry(h).or_insert_with(|| {
-                let svg = mermaid::svg(code, true, &format!("m{h:x}"));
+                let id = format!("m{h:x}");
+                let svg = if self.dysto {
+                    mermaid::svg_dysto(code, &id)
+                } else {
+                    mermaid::svg(code, true, &id)
+                };
                 (svg.map(|s| s.into_bytes().into()), false)
             });
             *seen = true;
@@ -608,7 +699,7 @@ impl Render<'_> {
                     &mut job,
                     &code[end..span.range.start],
                     &mut column,
-                    format(FG, false),
+                    format(self.p.fg, false),
                 );
             }
             push_tabbed(
@@ -620,12 +711,22 @@ impl Render<'_> {
             end = span.range.end;
         }
         if end < code.len() {
-            push_tabbed(&mut job, &code[end..], &mut column, format(FG, false));
+            push_tabbed(
+                &mut job,
+                &code[end..],
+                &mut column,
+                format(self.p.fg, false),
+            );
         }
         let galley = ui.painter().layout_job(job);
         let height = galley.size().y.max(size * 1.45) + 2.0 * pad;
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-        ui.painter().rect_filled(rect, 6.0 * z, CODE_BG);
+        if self.dysto {
+            let line = Stroke::new(1.0, dysto::PREVIEW_CODE_LINE);
+            theme::paint_cut(ui.painter(), rect, 8.0 * z, dysto::PREVIEW_CODE_BG, line);
+        } else {
+            ui.painter().rect_filled(rect, 6.0 * z, CODE_BG);
+        }
         if !ui.is_rect_visible(rect) {
             return;
         }
@@ -658,6 +759,7 @@ impl Render<'_> {
                 Look {
                     color,
                     line: 1.0,
+                    heading: r.dysto,
                     ..look
                 },
                 f32::INFINITY,
@@ -722,20 +824,25 @@ impl Render<'_> {
                     ),
                     vec2(side, side),
                 );
+                let (pal, cut) = (self.p, dysto::CUT_SMALL * z);
                 if checked {
-                    painter.rect_filled(b, 3.0 * z, CHECKED);
+                    if self.dysto {
+                        theme::paint_cut(painter, b, cut, pal.checked, Stroke::NONE);
+                    } else {
+                        painter.rect_filled(b, 3.0 * z, pal.checked);
+                    }
                     let p = |x: f32, y: f32| b.min + vec2(x, y) * side;
                     painter.line(
                         vec![p(0.22, 0.52), p(0.43, 0.72), p(0.78, 0.3)],
-                        Stroke::new(1.6 * z, Color32::WHITE),
+                        Stroke::new(1.6 * z, pal.tick),
                     );
                 } else {
-                    painter.rect_stroke(
-                        b,
-                        3.0 * z,
-                        Stroke::new(z.max(1.0), MUTED),
-                        egui::StrokeKind::Inside,
-                    );
+                    let stroke = Stroke::new(z.max(1.0), pal.unchecked);
+                    if self.dysto {
+                        theme::paint_cut(painter, b, cut, pal.unchecked_bg, stroke);
+                    } else {
+                        painter.rect_stroke(b, 3.0 * z, stroke, egui::StrokeKind::Inside);
+                    }
                 }
             } else if let Some(start) = start {
                 let n = start + i as u64;
@@ -844,7 +951,11 @@ impl Render<'_> {
             ui.painter().rect_filled(
                 row_rect,
                 0.0,
-                if r > 0 && r % 2 == 0 { CODE_BG } else { BG },
+                if r > 0 && r % 2 == 0 {
+                    self.p.code_bg
+                } else {
+                    self.p.bg
+                },
             );
             let mut x = rect.left();
             for (c, (galley, runs)) in row.into_iter().enumerate() {
@@ -852,7 +963,7 @@ impl Render<'_> {
                 ui.painter().rect_stroke(
                     cell,
                     0.0,
-                    Stroke::new(border, BORDER),
+                    Stroke::new(border, self.p.border),
                     // Neighbours share the line, as with `border-collapse`.
                     egui::StrokeKind::Middle,
                 );
@@ -877,11 +988,12 @@ impl Render<'_> {
         ui.add_space(16.0 * z);
         let (rule, _) =
             ui.allocate_exact_size(vec2(ui.available_width(), z.max(1.0)), Sense::hover());
-        ui.painter().rect_filled(rule, 0.0, BORDER);
+        ui.painter().rect_filled(rule, 0.0, self.p.border);
         let look = Look {
-            size: 12.0 * z,
-            color: MUTED,
+            size: if self.dysto { 12.75 } else { 12.0 } * z,
+            color: self.p.muted,
             bold: false,
+            heading: false,
             line: 1.5,
         };
         for (i, note) in doc.footnotes.iter().enumerate() {
@@ -899,7 +1011,7 @@ impl Render<'_> {
                     rect.top(),
                 ),
                 marker,
-                MUTED,
+                self.p.muted,
             );
             self.anchor_here(ui, top, &format!("fn-{}", note.label.to_lowercase()));
         }

@@ -1,15 +1,24 @@
-//! Stroke-only 24×24 line icons (paths from Lucide) drawn as neon tubes: a blurred copy under the line.
-//! The SVGs are white, so `tint` colors them. The GitHub alert icons are Octicons, filled and without glow.
+//! Stroke-only 24×24 line icons (paths from Lucide), in two versions: neon tubes (a blurred copy under a rounded
+//! line) and Dysto's plain lines with square ends and sharp corners. `paint` picks the one for the look in use.
+//! The SVGs are white, so `tint` colors them. The GitHub alert icons are Octicons, filled and without glow, in both.
 
 use egui::{Color32, Image, Rect, Ui};
+
+use crate::theme;
 
 pub struct Icon {
     uri: &'static str,
     pub svg: &'static str,
+    /// The Dysto version's URI and SVG; `None` for Octicons, which look the same in both.
+    dysto: Option<(&'static str, &'static str)>,
 }
 
 macro_rules! line_icon {
     ($name:ident, $body:literal) => {
+        line_icon!($name, $body, $body);
+    };
+    // A second body for Dysto, where the neon one has rounded corners.
+    ($name:ident, $body:literal, $dysto:literal) => {
         pub const $name: Icon = Icon {
             uri: concat!("bytes://icon/", stringify!($name), ".svg"),
             // The view box leaves room around the 24×24 icon for the glow.
@@ -18,6 +27,14 @@ macro_rules! line_icon {
                 r##"<filter id="g" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.3"/></filter>"##,
                 r##"<g filter="url(#g)" opacity="0.55">"##, $body, "</g>", $body, "</svg>"
             ),
+            // Same view box as the neon one, so both fill the same rect.
+            dysto: Some((
+                concat!("bytes://icon-dysto/", stringify!($name), ".svg"),
+                concat!(
+                    r##"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="-4 -4 32 32" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="square" stroke-linejoin="miter">"##,
+                    $dysto, "</svg>"
+                ),
+            )),
         };
     };
 }
@@ -27,6 +44,7 @@ macro_rules! octicon {
         pub const $name: Icon = Icon {
             uri: concat!("bytes://octicon/", stringify!($name), ".svg"),
             svg: concat!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="#fff"><path d=""##, $d, r##""/></svg>"##),
+            dysto: None,
         };
     };
 }
@@ -36,11 +54,13 @@ line_icon!(X, r#"<path d="M18 6 6 18M6 6l12 12"/>"#);
 line_icon!(MINUS, r#"<path d="M5 12h14"/>"#);
 line_icon!(
     SQUARE,
-    r#"<rect width="18" height="18" x="3" y="3" rx="2"/>"#
+    r#"<rect width="18" height="18" x="3" y="3" rx="2"/>"#,
+    r#"<rect width="16" height="16" x="4" y="4"/>"#
 );
 line_icon!(
     COPY,
-    r#"<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>"#
+    r#"<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>"#,
+    r#"<rect width="14" height="14" x="8" y="8"/><path d="M4 16H2V2h14v2"/>"#
 );
 line_icon!(CHEVRON, r#"<path d="m6 9 6 6 6-6"/>"#);
 line_icon!(CHEVRON_RIGHT, r#"<path d="m9 18 6-6-6-6"/>"#);
@@ -53,11 +73,13 @@ line_icon!(
 line_icon!(HEADING, r#"<path d="M6 12h12M6 20V4M18 20V4"/>"#);
 line_icon!(
     LIST,
-    r#"<path d="M3 6h.01M3 12h.01M3 18h.01M8 6h13M8 12h13M8 18h13"/>"#
+    r#"<path d="M3 6h.01M3 12h.01M3 18h.01M8 6h13M8 12h13M8 18h13"/>"#,
+    r#"<path d="M3 6h1M3 12h1M3 18h1M8 6h13M8 12h13M8 18h13"/>"#
 );
 line_icon!(
     BOLD,
-    r#"<path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/>"#
+    r#"<path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/>"#,
+    r#"<path d="M6 12h9a4 4 0 0 1 0 8H6V4h8a4 4 0 0 1 0 8"/>"#
 );
 line_icon!(ITALIC, r#"<path d="M19 4h-9M14 20H5M15 4 9 20"/>"#);
 line_icon!(
@@ -71,7 +93,8 @@ line_icon!(
 );
 line_icon!(
     TABLE,
-    r#"<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M12 3v18"/>"#
+    r#"<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M12 3v18"/>"#,
+    r#"<rect x="3" y="3" width="18" height="18"/><path d="M3 9h18M3 15h18M12 3v18"/>"#
 );
 
 octicon!(
@@ -97,12 +120,58 @@ octicon!(
 
 /// Paints a line icon so its 24×24 drawing fills `rect`; the glow spills past it. Octicons fill `rect` exactly.
 pub fn paint(ui: &Ui, rect: Rect, icon: &Icon, color: Color32) {
-    let rect = if icon.uri.starts_with("bytes://icon/") {
+    let (uri, svg) = match icon.dysto {
+        Some(dysto) if theme::dysto() => dysto,
+        _ => (icon.uri, icon.svg),
+    };
+    let rect = if icon.dysto.is_some() {
         rect.expand(rect.width() / 6.0)
     } else {
         rect
     };
-    Image::from_bytes(icon.uri, icon.svg.as_bytes())
+    Image::from_bytes(uri, svg.as_bytes())
         .tint(color)
         .paint_at(ui, rect);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LINE_ICONS: [&Icon; 18] = [
+        &PLUS,
+        &X,
+        &MINUS,
+        &SQUARE,
+        &COPY,
+        &CHEVRON,
+        &CHEVRON_RIGHT,
+        &ARROW_UP,
+        &ARROW_DOWN,
+        &GEAR,
+        &HEADING,
+        &LIST,
+        &BOLD,
+        &ITALIC,
+        &STRIKE,
+        &CODE,
+        &LINK,
+        &TABLE,
+    ];
+
+    #[test]
+    fn dysto_icons_are_plain_sharp_lines() {
+        for icon in LINE_ICONS {
+            let (uri, svg) = icon.dysto.unwrap();
+            assert_ne!(uri, icon.uri);
+            assert!(uri.starts_with("bytes://icon-dysto/"));
+            assert!(
+                svg.contains(r#"stroke-linecap="square""#)
+                    && svg.contains(r#"stroke-linejoin="miter""#)
+            );
+            assert!(!svg.contains("filter") && !svg.contains(" rx="), "{uri}");
+            egui_extras::image::load_svg_bytes(svg.as_bytes(), &Default::default()).unwrap();
+        }
+        assert!(NOTE.dysto.is_none());
+    }
 }
