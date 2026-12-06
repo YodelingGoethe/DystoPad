@@ -68,6 +68,8 @@ pub struct Settings {
     pub look: Look,
     /// The preview in the Dysto look too, instead of GitHub's; only while `look` is Dysto.
     pub dysto_preview: bool,
+    /// A copy button over inline code and code blocks in the preview, shown on hover.
+    pub copy_code: bool,
 }
 
 impl Default for Settings {
@@ -83,6 +85,7 @@ impl Default for Settings {
             scroll_speed: 1.0,
             look: Look::Dysto,
             dysto_preview: false,
+            copy_code: true,
         }
     }
 }

@@ -2348,6 +2348,7 @@ impl Window {
         ui.set_clip_rect(rect.intersect(ui.clip_rect()));
         let zoom = self.zoom();
         let wide = self.settings.wide_split || self.tab().shown_view() == View::Preview;
+        let copy = self.settings.copy_code;
         let Tab {
             preview,
             text,
@@ -2355,7 +2356,15 @@ impl Window {
             id,
             ..
         } = &mut self.tabs[self.active];
-        let clicked = preview.show(&mut ui, text, path.as_deref(), zoom, wide, ("preview", *id));
+        let clicked = preview.show(
+            &mut ui,
+            text,
+            path.as_deref(),
+            zoom,
+            wide,
+            copy,
+            ("preview", *id),
+        );
         if let Some(target) = clicked {
             self.open_link(target);
         }
@@ -2482,6 +2491,7 @@ impl Window {
                 let mut speed = self.settings.scroll_speed;
                 let mut look = self.settings.look;
                 let mut preview = self.settings.dysto_preview;
+                let mut copy = self.settings.copy_code;
                 let mut changelog = false;
                 let mut licenses = false;
                 let mut done = false;
@@ -2520,6 +2530,7 @@ impl Window {
                     theme::switch(ui, &mut code_wrap, t.code_wrap);
                     theme::switch(ui, &mut wide, t.wide_split);
                     theme::switch(ui, &mut sync, t.scroll_sync);
+                    theme::switch(ui, &mut copy, t.copy_code);
                     // The Dysto preview only exists in the Dysto look.
                     ui.add_enabled_ui(look == Look::Dysto, |ui| {
                         theme::switch(ui, &mut preview, t.dysto_preview)
@@ -2565,7 +2576,9 @@ impl Window {
                     done = theme::button_row(ui, &[(t.done, ButtonKind::Primary)]).is_some();
                 });
                 let s = &mut self.settings;
-                let new = (lang, wrap, code_wrap, wide, sync, speed, look, preview);
+                let new = (
+                    lang, wrap, code_wrap, wide, sync, speed, look, preview, copy,
+                );
                 let old = (
                     s.lang,
                     s.wrap,
@@ -2575,6 +2588,7 @@ impl Window {
                     s.scroll_speed,
                     s.look,
                     s.dysto_preview,
+                    s.copy_code,
                 );
                 if new != old {
                     (
@@ -2586,6 +2600,7 @@ impl Window {
                         s.scroll_speed,
                         s.look,
                         s.dysto_preview,
+                        s.copy_code,
                     ) = new;
                     self.save_settings();
                 }
@@ -2614,7 +2629,15 @@ impl Window {
                     );
                     let mut inner = ui.new_child(UiBuilder::new().max_rect(rect));
                     inner.set_clip_rect(rect);
-                    let _ = preview.show(&mut inner, CHANGELOG, None, 0.875, false, "changelog");
+                    let _ = preview.show(
+                        &mut inner,
+                        CHANGELOG,
+                        None,
+                        0.875,
+                        false,
+                        false,
+                        "changelog",
+                    );
                     close = theme::button_row(ui, &[(t.close, ButtonKind::Primary)]).is_some();
                 });
                 if close || response.should_close() {
@@ -3230,7 +3253,7 @@ mod tests {
             let dialog = ctx.memory(|m| m.area_rect(Id::unique("settings"))).unwrap();
             // 392×417 in the Dysto look.
             assert!(screen.contains_rect(dialog), "{lang:?}: {dialog:?}");
-            for text in [t.look, t.dysto_preview, t.done] {
+            for text in [t.look, t.dysto_preview, t.copy_code, t.done] {
                 let at = find_text(&shapes, text).unwrap_or_else(|| panic!("{lang:?}: {text}"));
                 assert!(dialog.contains_rect(at), "{lang:?}: {text} at {at:?}");
             }

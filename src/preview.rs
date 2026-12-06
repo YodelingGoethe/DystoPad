@@ -139,8 +139,8 @@ fn anchor(target: &str) -> String {
 }
 
 impl Preview {
-    /// Draws the document, in GitHub's 980 px column or, if `full_width`, across the whole pane.
-    /// Returns a clicked link that isn't an anchor in it: a web address or a file.
+    /// Draws the document, in GitHub's 980 px column or, if `full_width`, across the whole pane, with copy buttons
+    /// on code if `copy`. Returns a clicked link that isn't an anchor in it: a web address or a file.
     pub fn show(
         &mut self,
         ui: &mut Ui,
@@ -148,6 +148,7 @@ impl Preview {
         path: Option<&Path>,
         zoom: f32,
         full_width: bool,
+        copy: bool,
         id: impl egui::AsIdSalt,
     ) -> Option<String> {
         let h = hash(text);
@@ -174,6 +175,7 @@ impl Preview {
         let mut r = Render {
             z,
             dysto,
+            copy,
             p,
             links: &self.doc.links,
             base: path,
@@ -247,6 +249,8 @@ impl Preview {
 struct Render<'a> {
     z: f32,
     dysto: bool,
+    /// Copy buttons on code (`Settings::copy_code`).
+    copy: bool,
     p: &'static Palette,
     links: &'a [String],
     base: Option<&'a Path>,
@@ -518,20 +522,20 @@ impl Render<'_> {
         if !ui.is_rect_visible(rect) {
             return;
         }
-        // Boxes around inline code and links, one per row: (link or None for code, rect, baseline).
-        let mut boxes: Vec<(Option<u32>, Rect, f32)> = Vec::new();
+        // Boxes around inline code and links, one per row: (link or None for code, rect, baseline, run).
+        let mut boxes: Vec<(Option<u32>, Rect, f32, Range<usize>)> = Vec::new();
         if runs.iter().any(|(_, s)| s.code || s.link.is_some()) {
             let style_at = |b: usize| {
                 runs.iter()
                     .find(|(r, _)| r.contains(&b))
-                    .map(|(_, s)| *s)
+                    .map(|(r, s)| (*s, r.clone()))
                     .unwrap_or_default()
             };
             let mut chars = galley.job.text.char_indices();
             for row in &galley.rows {
                 for glyph in &row.glyphs {
                     let Some((b, _)) = chars.next() else { break };
-                    let st = style_at(b);
+                    let (st, run) = style_at(b);
                     if !st.code && st.link.is_none() {
                         continue;
                     }
@@ -541,14 +545,15 @@ impl Render<'_> {
                     let baseline = pos.y + row.pos.y + glyph.pos.y;
                     let key = if st.code { None } else { st.link };
                     match boxes.last_mut() {
-                        Some((k, last, _))
+                        Some((k, last, _, last_run))
                             if *k == key
+                                && (key.is_some() || *last_run == run)
                                 && (last.top() - r.top()).abs() < 0.5
                                 && (last.right() - r.left()).abs() < 1.0 =>
                         {
                             *last = last.union(r)
                         }
-                        _ => boxes.push((key, r, baseline)),
+                        _ => boxes.push((key, r, baseline, run)),
                     }
                 }
                 if row.ends_with_newline {
@@ -556,10 +561,10 @@ impl Render<'_> {
                 }
             }
         }
-        for (key, r, _) in &boxes {
+        let padded = |r: Rect| r.expand2(vec2(0.4, 0.2) * r.height() * 0.85);
+        for (key, r, ..) in &boxes {
             if key.is_none() {
-                let pad = vec2(0.4 * r.height() * 0.85, 0.2 * r.height() * 0.85);
-                let (r, fill) = (r.expand2(pad), self.p.inline_code_bg);
+                let (r, fill) = (padded(*r), self.p.inline_code_bg);
                 if self.dysto {
                     let cut = dysto::CUT_SMALL * self.z;
                     theme::paint_cut(ui.painter(), r, cut, fill, Stroke::NONE);
@@ -569,15 +574,32 @@ impl Render<'_> {
             }
         }
         let mut child = ui.new_child(UiBuilder::new().max_rect(rect));
-        child.add(Label::new(galley).selectable(true));
+        child.add(Label::new(galley.clone()).selectable(true));
+
+        // A copy button over the right end of each code span's first row, registered after the text so it wins the click.
+        for (i, (key, r, _, run)) in boxes.iter().enumerate() {
+            let first = !boxes[..i].iter().any(|b| b.0.is_none() && b.3 == *run);
+            if key.is_some() || !first {
+                continue;
+            }
+            let r = padded(*r);
+            let button = Rect::from_min_max(
+                pos2(r.right() - r.height(), r.top() - r.height()),
+                r.right_top(),
+            );
+            let on_code = boxes
+                .iter()
+                .any(|b| b.0.is_none() && b.3 == *run && ui.rect_contains_pointer(padded(b.1)));
+            self.copy_button(ui, button, on_code, &galley.job.text[run.clone()]);
+        }
 
         let hovered = boxes
             .iter()
-            .find(|(k, r, _)| k.is_some() && ui.rect_contains_pointer(*r))
+            .find(|(k, r, ..)| k.is_some() && ui.rect_contains_pointer(*r))
             .and_then(|(k, ..)| *k);
         if let Some(link) = hovered {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            for (_, r, baseline) in boxes.iter().filter(|(k, ..)| *k == Some(link)) {
+            for (_, r, baseline, _) in boxes.iter().filter(|(k, ..)| *k == Some(link)) {
                 let y = baseline + 1.5 * self.z;
                 ui.painter()
                     .hline(r.x_range(), y, Stroke::new(self.z.max(1.0), self.p.link));
@@ -739,6 +761,69 @@ impl Render<'_> {
             .show(&mut child, |ui| {
                 ui.add(Label::new(galley).selectable(true));
             });
+        // GitHub's: 8 px in from the top right corner.
+        let button = Rect::from_min_size(
+            rect.right_top() + vec2(-36.0, 8.0) * z,
+            Vec2::splat(28.0 * z),
+        );
+        self.copy_button(ui, button, ui.rect_contains_pointer(rect), code);
+    }
+
+    /// GitHub's copy button at `button`, while the pointer is over the code (`on_code`) or the button. A click copies
+    /// `text` and turns the icon into a tick for two seconds.
+    fn copy_button(&self, ui: &Ui, button: Rect, on_code: bool, text: &str) {
+        if !self.copy || !(on_code || ui.rect_contains_pointer(button)) {
+            return;
+        }
+        let id = egui::Id::unique(("copy", text, button.min.x as i32, button.min.y as i32));
+        let response = ui
+            .interact(button, id, Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Copy"));
+        let copied_at = egui::Id::unique(("copied", text));
+        let now = ui.input(|i| i.time);
+        if response.clicked() {
+            ui.ctx().copy_text(text.to_owned());
+            ui.ctx().data_mut(|d| d.insert_temp(copied_at, now));
+        }
+        let left = ui
+            .ctx()
+            .data(|d| d.get_temp::<f64>(copied_at))
+            .map_or(0.0, |t| 2.0 - (now - t));
+        let copied = left > 0.0;
+        if copied {
+            ui.ctx().request_repaint_after_secs(left as f32);
+        }
+        if self.dysto {
+            let line = Stroke::new(1.0, dysto::PREVIEW_CODE_LINE);
+            theme::paint_cut(
+                ui.painter(),
+                button,
+                dysto::CUT_SMALL * self.z,
+                dysto::PREVIEW_CODE_BG,
+                line,
+            );
+        } else {
+            let corner = 6.0 * self.z;
+            ui.painter().rect_filled(button, corner, self.p.code_bg);
+            let line = Stroke::new(1.0, self.p.border);
+            ui.painter()
+                .rect_stroke(button, corner, line, egui::StrokeKind::Inside);
+        }
+        let (icon, color) = if copied {
+            (&icons::CODE_COPIED, rgba(0x3fb950, 0xff))
+        } else if response.hovered() {
+            (&icons::CODE_COPY, self.p.fg)
+        } else {
+            (&icons::CODE_COPY, self.p.muted)
+        };
+        let side = button.height() * 4.0 / 7.0;
+        icons::paint(
+            ui,
+            Rect::from_center_size(button.center(), Vec2::splat(side)),
+            icon,
+            color,
+        );
     }
 
     fn alert(&mut self, ui: &mut Ui, kind: Alert, blocks: &[Block], look: Look, depth: usize) {
@@ -1163,7 +1248,7 @@ mod tests {
                 ..Default::default()
             };
             let mut out = ctx.run_ui(input, |ui| {
-                p.show(ui, &text, None, 1.0, true, "p");
+                p.show(ui, &text, None, 1.0, true, false, "p");
             });
             out.textures_delta.clear();
             out.platform_output.cursor_icon
@@ -1204,6 +1289,63 @@ mod tests {
         click(&mut p, back);
         assert!(p.offset < 50.0, "scrolled back to {}", p.offset);
         assert_eq!(p.scroll_to, None);
+    }
+
+    /// Hovering inline code or a code block shows a copy button above it, which copies the code.
+    #[test]
+    fn copy_buttons_copy_code() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let text = "Run `cargo test` now.
+
+```rust
+let x = 1;
+```
+";
+        let mut p = Preview::default();
+        let mut frame = |events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 400.0))),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                p.show(ui, text, None, 1.0, true, true, "p");
+            });
+            out.textures_delta.clear();
+            out.platform_output
+        };
+        let mut copied = Vec::new();
+        let mut y = 0;
+        while y < 300 && copied.len() < 2 {
+            let button = (0..800)
+                .step_by(6)
+                .map(|x| pos2(x as f32, y as f32))
+                .find(|&at| {
+                    let out = frame(vec![egui::Event::PointerMoved(at)]);
+                    out.cursor_icon == egui::CursorIcon::PointingHand
+                });
+            if let Some(pos) = button {
+                for pressed in [true, false] {
+                    let button = egui::PointerButton::Primary;
+                    let modifiers = Default::default();
+                    let e = egui::Event::PointerButton {
+                        pos,
+                        button,
+                        pressed,
+                        modifiers,
+                    };
+                    for c in frame(vec![e]).commands {
+                        if let egui::OutputCommand::CopyText(t) = c {
+                            copied.push(t);
+                        }
+                    }
+                }
+                y += 40; // past this button
+            }
+            y += 4;
+        }
+        assert_eq!(copied, ["cargo test", "let x = 1;"]);
     }
 
     /// Link and inline-code boxes assume one glyph per char, wrapped rows included.

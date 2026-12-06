@@ -2,6 +2,10 @@
 
 Versions are `major.minor.hotfix`. Each version is a `vX.Y.Z` tag on the Releases page, with a Windows installer, a portable Windows `.exe`, a Linux `.deb` and a Linux AppImage.
 
+## 1.7.0 (2026-12-06)
+
+- **Copy buttons on code** in the preview, as on GitHub: point at inline `code` and a small copy button shows above its right end; point at a code block and one shows in its top-right corner. A click puts the code on the clipboard, and the button turns into a green tick. Settings can turn them off.
+
 ## 1.6.0 (2026-12-06)
 
 - **A new look, Dysto,** is the default: soft red on black, with thin dark-red lines, corners cut at an angle and no glow. It's kept low in contrast, so it's easy on the eyes when you read for hours. Syntax colors and the colors of GitHub's alerts stay as they were.
